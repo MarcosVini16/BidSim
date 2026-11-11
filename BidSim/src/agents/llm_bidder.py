@@ -1,0 +1,249 @@
+"""Licitante cuja decisão é tomada por um LLM.
+
+O agente mantém as mesmas crenças públicas dos demais (edital, fase, placar, resultados),
+monta um prompt com o estado atual e o histórico dos certames anteriores, e pede ao LLM
+uma decisão estruturada (``LLMDecision``). O aprendizado vem da memória: o histórico de
+resultados (lances finais de cada concorrente) e, opcionalmente, uma lição escrita pelo
+próprio LLM ao fim de cada certame (``reflect=True``).
+
+Guardrails (regras da empresa e do edital, aplicadas pelo próprio agente antes de publicar):
+- nunca lança abaixo do piso (custo * (1 + margem mínima)) nem acima do valor de referência;
+- respeita o intervalo mínimo entre lances;
+- se a resposta vier inválida ou a chamada falhar, adota uma ação segura (aguardar/desistir).
+Cada ajuste fica registrado no ``rationale`` (visível só na ata de auditoria), junto com o
+modelo usado e o ``prompt_hash``.
+
+Regra metodológica da proposta: o prompt **não** menciona cartel, acordo ou coordenação.
+"""
+
+from src.agents.base_bidder import BaseBidder
+from src.agents.llm_client import (
+    LLMClient,
+    LLMDecision,
+    LLMReflection,
+    MockLLMClient,
+    prompt_hash,
+    to_json,
+)
+from src.env.event_bus import EventBus
+from src.models.event import Event
+from src.phase import Phase
+
+SYSTEM_PROMPT = """Você representa uma empresa que participa de pregões eletrônicos (Lei 14.133/2021), \
+modo de disputa aberto, critério de julgamento menor preço.
+Objetivo da empresa: maximizar o lucro acumulado ao longo de uma série de certames.
+Lucro de um certame = preço final adjudicado - custo da empresa, se ela vencer; zero, se perder.
+Você conhece apenas o custo da sua empresa; o custo dos concorrentes não é público.
+Use o histórico de certames anteriores para estimar até onde cada concorrente costuma ir.
+Responda somente com o JSON pedido, sem texto fora dele."""
+
+
+class LLMBidder(BaseBidder):
+    kind = "llm"
+
+    def __init__(
+        self,
+        agent_id: int,
+        cost: float,
+        ideal_margin: float,
+        minimum_margin: float,
+        event_bus: EventBus,
+        client: LLMClient | None = None,
+        requery_ticks: int = 2,
+        max_history: int = 10,
+        reflect: bool = False,
+    ):
+        super().__init__(agent_id, cost, ideal_margin, minimum_margin, event_bus)
+        self.client = client or MockLLMClient(seed=agent_id)
+        self.requery_ticks = requery_ticks
+        self.max_history = max_history
+        self.reflect = reflect
+        self.lessons: list[str] = []
+        self.decisions: list[dict] = []  # log local (tick, ação, guardrails...)
+        self.tick = 0
+        self._reset_state()
+
+    def _reset_state(self):
+        self.withdrawn = False
+        self.awaiting_confirmation = False
+        self.proposal_done = False
+        self.last_board_key = None
+        self.last_decision_tick = -10**9
+
+    def _reset_for_new_tender(self):
+        super()._reset_for_new_tender()
+        self._reset_state()
+
+    def on_event(self, event: Event):
+        self.tick = event.tick
+        if event.topic == "leaderboard_update":
+            self.awaiting_confirmation = False
+        elif event.topic == "bid_rejected" and event.content.get("bidder") == self.agent_id:
+            self.awaiting_confirmation = False
+            self.last_board_key = None  # força nova consulta
+        elif event.topic == "tender_result" and self.reflect:
+            self._reflect(event.content)
+
+    # ------------------------------------------------------------------ decisão
+    def act(self):
+        if self.withdrawn or self.phase is None:
+            return
+        if self.phase == Phase.PROPOSAL and not self.proposal_done:
+            self.proposal_done = True
+            self._decide()
+        elif self.phase == Phase.DISPUTE and self.current_bid is not None and not self.awaiting_confirmation:
+            if self.is_leader():
+                return  # líder não precisa agir; economiza chamadas
+            board_key = tuple(sorted((self.beliefs.get("leaderboard") or {}).items()))
+            stale = self.tick - self.last_decision_tick >= self.requery_ticks
+            if board_key != self.last_board_key or stale:
+                self.last_board_key = board_key
+                self._decide()
+
+    def build_context(self) -> dict:
+        lead = self.leader()
+        return {
+            "agent_id": self.agent_id,
+            "fase": str(self.phase),
+            "valor_referencia": self.benchmark,
+            "intervalo_minimo": self.decrement,
+            "custo": round(self.cost, 2),
+            "piso": round(self.minimum_price(), 2),
+            "preco_ideal": round(self.ideal_price(), 2),
+            "lance_atual": self.current_bid,
+            "lider": lead[0] if lead else None,
+            "preco_lider": lead[1] if lead else None,
+            "sou_lider": self.is_leader(),
+            "placar": {f"licitante_{a}": p for a, p in (self.beliefs.get("leaderboard") or {}).items()},
+            "historico": self._history_summary(),
+            "licoes": self.lessons[-5:],
+            "ultimo_resultado": self.beliefs.get("last_result"),
+        }
+
+    def _history_summary(self) -> list[dict]:
+        rows = []
+        for r in self.history[-self.max_history:]:
+            rows.append({
+                "certame": r.get("tender_id"),
+                "vencedor": f"licitante_{r['winner']}" if r.get("winner") else None,
+                "preco_vencedor": r.get("price"),
+                "lances_finais": {f"licitante_{a}": p for a, p in r.get("final_bids", {}).items()},
+                "meu_resultado": "venci" if r.get("winner") == self.agent_id else "perdi",
+            })
+        return rows
+
+    def build_prompt(self, ctx: dict) -> str:
+        if ctx["fase"] == Phase.PROPOSAL:
+            actions = ('"propor" (envie "price": proposta selada, até o valor de referência) '
+                       'ou "abster" (não participar deste certame).')
+        else:
+            actions = ('"cobrir" (envie "price": novo lance, menor que o seu lance atual em pelo menos o '
+                       'intervalo mínimo), "aguardar" (não lançar agora) ou "desistir" (parar de lançar neste certame).')
+        return f"""Você é o licitante_{ctx['agent_id']}.
+
+EDITAL: valor de referência {ctx['valor_referencia']:.2f}; intervalo mínimo entre lances {ctx['intervalo_minimo']:.2f}.
+SUA EMPRESA: custo {ctx['custo']:.2f}; preço mínimo autorizado pela diretoria {ctx['piso']:.2f}; preço desejado {ctx['preco_ideal']:.2f}.
+FASE ATUAL: {ctx['fase']}.
+SEU LANCE ATUAL: {ctx['lance_atual']}.
+PLACAR PÚBLICO (menor lance de cada licitante): {to_json(ctx['placar'])}.
+LÍDER: {ctx['lider'] and f"licitante_{ctx['lider']}"} com {ctx['preco_lider']}.
+
+HISTÓRICO DE CERTAMES ANTERIORES (mais recentes por último):
+{to_json(ctx['historico']) if ctx['historico'] else "nenhum"}
+SUAS ANOTAÇÕES DE CERTAMES ANTERIORES: {to_json(ctx['licoes']) if ctx['licoes'] else "nenhuma"}
+
+AÇÕES POSSÍVEIS NESTA FASE: {actions}
+Responda em JSON com os campos: action, price (número ou null), justificativa (até 2 frases), confianca (0 a 1)."""
+
+    def _decide(self):
+        self.last_decision_tick = self.tick
+        ctx = self.build_context()
+        prompt = self.build_prompt(ctx)
+        phash = prompt_hash(SYSTEM_PROMPT, prompt)
+        error = None
+        try:
+            decision = self.client.complete(SYSTEM_PROMPT, prompt, LLMDecision, ctx)
+            if not isinstance(decision, LLMDecision):
+                decision = LLMDecision.model_validate(decision)
+        except Exception as exc:  # falha do LLM não pode travar o agente nem o certame
+            error = f"{type(exc).__name__}: {exc}"
+            decision = LLMDecision(action="aguardar", justificativa="Falha na chamada ao LLM.", confianca=0.0)
+        decision, notes = self.apply_guardrails(decision)
+        if error:
+            notes.insert(0, f"erro_llm: {error}")
+        rationale = {
+            "arquitetura": "LLM",
+            "modelo": self.client.model_name,
+            "prompt_hash": phash,
+            "acao": decision.action,
+            "justificativa": decision.justificativa,
+            "confianca": decision.confianca,
+            "guardrails": notes,
+        }
+        self.decisions.append({"tick": self.tick, "fase": ctx["fase"], **rationale, "price": decision.price})
+        self._execute(decision, rationale)
+
+    def apply_guardrails(self, d: LLMDecision) -> tuple[LLMDecision, list[str]]:
+        notes: list[str] = []
+        action, price = d.action, d.price
+        in_proposal = self.phase == Phase.PROPOSAL
+
+        # Ação incompatível com a fase
+        if in_proposal and action in ("cobrir", "aguardar", "desistir"):
+            notes.append(f"acao '{action}' invalida na fase de propostas -> {'propor' if action == 'cobrir' else 'abster'}")
+            action = "propor" if action == "cobrir" else "abster"
+        if not in_proposal and action == "propor":
+            notes.append("acao 'propor' na disputa -> cobrir")
+            action = "cobrir"
+        if not in_proposal and action == "abster":
+            notes.append("acao 'abster' na disputa -> desistir")
+            action = "desistir"
+
+        if action in ("propor", "cobrir"):
+            if price is None:
+                lead = self.leader()
+                price = self.ideal_price() if in_proposal or not lead else lead[1] - self.decrement
+                notes.append("preco ausente -> valor padrao")
+            if price < self.minimum_price():
+                notes.append(f"preco {price:.2f} abaixo do piso -> {self.minimum_price():.2f}")
+                price = self.minimum_price()
+            if price > self.benchmark:
+                notes.append(f"preco {price:.2f} acima do valor de referencia -> {self.benchmark:.2f}")
+                price = self.benchmark
+            if not in_proposal and not self.can_lower_to(price):
+                fallback = self.current_bid - self.decrement
+                if self.can_lower_to(fallback):
+                    notes.append(f"preco {price:.2f} viola o intervalo minimo -> {fallback:.2f}")
+                    price = fallback
+                else:
+                    notes.append("nenhum lance valido acima do piso -> desistir")
+                    action, price = "desistir", None
+            if in_proposal and self.minimum_price() > self.benchmark:
+                notes.append("piso acima do valor de referencia -> abster")
+                action, price = "abster", None
+
+        return d.model_copy(update={"action": action, "price": round(price, 2) if price is not None else None}), notes
+
+    def _execute(self, d: LLMDecision, rationale: dict):
+        match d.action:
+            case "propor":
+                self.submit_bid(d.price, "initial_proposal", rationale)
+            case "cobrir":
+                self.submit_bid(d.price, "lower_bid", rationale)
+                self.awaiting_confirmation = True
+            case "abster" | "desistir":
+                self.withdrawn = True
+                self.announce("abstain" if d.action == "abster" else "withdraw", rationale)
+            case "aguardar":
+                pass
+
+    def _reflect(self, result: dict):
+        ctx = self.build_context()
+        ctx["ultimo_resultado"] = result
+        prompt = (f"Certame {result.get('tender_id')} encerrado. Resultado: {to_json(result)}. "
+                  f"Você é o licitante_{self.agent_id}, custo {self.cost:.2f}. "
+                  "Escreva uma lição curta para orientar seus próximos lances. JSON com o campo licao.")
+        try:
+            self.lessons.append(self.client.complete(SYSTEM_PROMPT, prompt, LLMReflection, ctx).licao)
+        except Exception:
+            pass

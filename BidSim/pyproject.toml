@@ -1,0 +1,39 @@
+[project]
+name = "bidsim"
+version = "0.1.0"
+description = "Simulador multiagente de licitações públicas (pregão eletrônico, Lei 14.133/2021)"
+readme = "README.md"
+authors = [
+    { name = "Marcos Vinicius", email = "marcos2005.machado@gmail.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "jsonlines>=4.0.0",
+    "pydantic>=2.14.2",
+]
+
+[project.optional-dependencies]
+# Licitante LLM com provedores reais (sem isso, roda com o MockLLMClient)
+llm = [
+    "agno>=2.0",
+    "openai>=1.0",
+    "anthropic>=0.40",
+    "ollama>=0.4",
+]
+
+[project.scripts]
+bidsim = "bidsim:main"
+
+[build-system]
+requires = ["uv_build>=0.13.5,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.4.1",
+    "ruff>=0.17.3",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]

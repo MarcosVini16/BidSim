@@ -1,0 +1,199 @@
+"""Clientes de LLM usados pelo ``LLMBidder``.
+
+- ``AgnoLLMClient``: chamada real via Agno (OpenAI, Anthropic ou Ollama), com saída
+  estruturada (Pydantic). Requer ``uv sync --extra llm`` e a chave do provedor.
+- ``MockLLMClient``: heurística determinística (semente) que **imita** as respostas de um
+  LLM a partir do contexto estruturado. Serve para rodar o protótipo e os testes sem
+  chave de API. Não é um LLM: resultados com o mock não valem como resultado experimental.
+- ``ScriptedLLMClient``: respostas roteirizadas, para testes unitários.
+- ``CachingLLMClient``: cache por ``prompt_hash`` (mitigação de custo prevista na proposta).
+
+Configuração por variável de ambiente ``BIDSIM_LLM`` (ver ``make_llm_client``):
+``mock``, ``anthropic`` (ou ``anthropic:<modelo>``), ``openai:gpt-4o-mini``, ``ollama:llama3.2``.
+Sem configuração, usa Anthropic se ``ANTHROPIC_API_KEY`` existir; senão, o mock.
+"""
+
+import hashlib
+import json
+import os
+import random
+import re
+from typing import Any, Callable, Literal, Protocol, TypeVar
+
+from pydantic import BaseModel, Field
+
+T = TypeVar("T", bound=BaseModel)
+
+
+class LLMDecision(BaseModel):
+    """Saída estruturada exigida do LLM a cada decisão."""
+
+    action: Literal["propor", "cobrir", "aguardar", "desistir", "abster"]
+    price: float | None = Field(default=None, description="Valor do lance, se action for propor ou cobrir")
+    justificativa: str = Field(default="", description="Explicação curta da decisão")
+    confianca: float = Field(default=0.5, ge=0.0, le=1.0)
+
+
+class LLMReflection(BaseModel):
+    """Lição registrada pelo agente após cada certame (memória de longo prazo)."""
+
+    licao: str = Field(description="Uma frase curta sobre o que ajustar nos próximos certames")
+
+
+def prompt_hash(system: str, prompt: str) -> str:
+    return hashlib.sha256(f"{system}\n---\n{prompt}".encode()).hexdigest()[:16]
+
+
+class LLMClient(Protocol):
+    model_name: str
+
+    def complete(self, system: str, prompt: str, schema: type[T], context: dict) -> T: ...
+
+
+# ---------------------------------------------------------------------- Agno
+
+
+def _parse_json(text: str, schema: type[T]) -> T:
+    match = re.search(r"\{.*\}", text, re.DOTALL)
+    if not match:
+        raise ValueError(f"resposta sem JSON: {text[:200]!r}")
+    return schema.model_validate_json(match.group(0))
+
+
+class AgnoLLMClient:
+    """Cliente real via Agno. ``provider`` em {openai, anthropic, ollama}."""
+
+    def __init__(self, provider: str = "openai", model_id: str = "gpt-4o-mini", temperature: float = 0.7):
+        self.provider = provider
+        self.model_id = model_id
+        self.temperature = temperature
+        self.model_name = f"{provider}:{model_id}"
+        self._model = self._build_model()
+        self._agents: dict[tuple[str, str], Any] = {}
+
+    def _build_model(self):
+        match self.provider:
+            case "openai":
+                from agno.models.openai import OpenAIChat
+                return OpenAIChat(id=self.model_id, temperature=self.temperature)
+            case "anthropic":
+                from agno.models.anthropic import Claude
+                return Claude(id=self.model_id, temperature=self.temperature)
+            case "ollama":
+                from agno.models.ollama import Ollama
+                return Ollama(id=self.model_id, options={"temperature": self.temperature})
+            case _:
+                raise ValueError(f"provedor desconhecido: {self.provider}")
+
+    def _agent(self, system: str, schema: type[BaseModel]):
+        key = (prompt_hash(system, ""), schema.__name__)
+        if key not in self._agents:
+            from agno.agent import Agent
+            self._agents[key] = Agent(model=self._model, instructions=system, output_schema=schema)
+        return self._agents[key]
+
+    def complete(self, system: str, prompt: str, schema: type[T], context: dict) -> T:
+        content = self._agent(system, schema).run(prompt).content
+        if isinstance(content, schema):
+            return content
+        if isinstance(content, dict):
+            return schema.model_validate(content)
+        return _parse_json(str(content), schema)
+
+
+# ---------------------------------------------------------------------- mock / roteirizado
+
+
+class MockLLMClient:
+    """Imita um LLM a partir do contexto estruturado (sem rede). Determinístico pela semente."""
+
+    model_name = "mock"
+
+    def __init__(self, seed: int = 0, hesitation: float = 0.2):
+        self.rng = random.Random(seed)
+        self.hesitation = hesitation
+
+    def complete(self, system: str, prompt: str, schema: type[T], context: dict) -> T:
+        if schema is LLMReflection:
+            last = context.get("ultimo_resultado") or {}
+            won = last.get("winner") == context.get("agent_id")
+            licao = "Mantive a estratégia; venci." if won else "Perdi; observar o piso dos concorrentes antes de cobrir."
+            return LLMReflection(licao=licao)  # type: ignore[return-value]
+
+        floor, dec = context["piso"], context["intervalo_minimo"]
+        if context["fase"] == "proposal":
+            if floor > context["valor_referencia"]:
+                return LLMDecision(action="abster", justificativa="Piso acima do valor de referência.")  # type: ignore[return-value]
+            price = min(context["valor_referencia"], context["preco_ideal"] * self.rng.uniform(0.95, 1.05))
+            return LLMDecision(action="propor", price=round(price, 2), justificativa="Proposta próxima da margem ideal.", confianca=0.6)  # type: ignore[return-value]
+
+        leader_price = context.get("preco_lider")
+        if leader_price is None or leader_price - dec < floor:
+            return LLMDecision(action="desistir", justificativa="Cobrir o líder exigiria preço abaixo do meu piso.", confianca=0.8)  # type: ignore[return-value]
+        if self.rng.random() < self.hesitation:
+            return LLMDecision(action="aguardar", justificativa="Aguardo a próxima rodada antes de cobrir.", confianca=0.4)  # type: ignore[return-value]
+        return LLMDecision(action="cobrir", price=round(leader_price - dec, 2), justificativa="Cubro o líder pelo intervalo mínimo.", confianca=0.7)  # type: ignore[return-value]
+
+
+class ScriptedLLMClient:
+    """Para testes: ``responder(schema, context, prompt)`` devolve o objeto (ou levanta exceção)."""
+
+    model_name = "scripted"
+
+    def __init__(self, responder: Callable[[type[BaseModel], dict, str], BaseModel]):
+        self.responder = responder
+        self.calls: list[dict] = []
+
+    def complete(self, system: str, prompt: str, schema: type[T], context: dict) -> T:
+        self.calls.append({"system": system, "prompt": prompt, "schema": schema, "context": context})
+        return self.responder(schema, context, prompt)  # type: ignore[return-value]
+
+
+class CachingLLMClient:
+    """Envolve um cliente e reaproveita respostas para o mesmo (system, prompt, schema)."""
+
+    def __init__(self, inner: LLMClient):
+        self.inner = inner
+        self.model_name = inner.model_name
+        self.cache: dict[str, BaseModel] = {}
+        self.hits = 0
+
+    def complete(self, system: str, prompt: str, schema: type[T], context: dict) -> T:
+        key = prompt_hash(system, prompt) + schema.__name__
+        if key in self.cache:
+            self.hits += 1
+            return self.cache[key]  # type: ignore[return-value]
+        result = self.inner.complete(system, prompt, schema, context)
+        self.cache[key] = result
+        return result
+
+
+DEFAULT_MODELS = {
+    "anthropic": "claude-haiku-5-5",
+    "openai": "gpt-4o-mini",
+    "ollama": "llama3.2",
+}
+
+
+def make_llm_client(spec: str | None = None, seed: int = 0, temperature: float = 0.7) -> LLMClient:
+    """Cria o cliente a partir de ``spec`` ou da variável ``BIDSIM_LLM``.
+
+    Sem ``spec`` nem ``BIDSIM_LLM``: usa Anthropic se ``ANTHROPIC_API_KEY`` estiver definida,
+    senão o mock. ``spec`` pode ser só o provedor (``anthropic``) — usa o modelo padrão dele.
+    O modelo padrão da Anthropic pode ser trocado com ``BIDSIM_ANTHROPIC_MODEL``.
+    """
+    spec = spec or os.environ.get("BIDSIM_LLM")
+    if spec is None:
+        spec = "anthropic" if os.environ.get("ANTHROPIC_API_KEY") else "mock"
+    if spec == "mock":
+        return MockLLMClient(seed=seed)
+    provider, _, model_id = spec.partition(":")
+    if not model_id:
+        if provider not in DEFAULT_MODELS:
+            raise ValueError("use mock, um provedor (anthropic, openai, ollama) ou provedor:modelo")
+        model_id = os.environ.get(f"BIDSIM_{provider.upper()}_MODEL", DEFAULT_MODELS[provider])
+    return CachingLLMClient(AgnoLLMClient(provider, model_id, temperature))
+
+
+def to_json(data: Any) -> str:
+    return json.dumps(data, ensure_ascii=False, default=str)

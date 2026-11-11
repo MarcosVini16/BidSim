@@ -1,0 +1,29 @@
+
+flowchart TB
+    subgraph ENV["Ambiente (máquina de estados determinística)"]
+        T["Tender<br/>fases · prazos · validação de lances<br/>placar · regra de menor preço · deságio"]
+        C["SimulationClock<br/>ticks"]
+    end
+
+    BUS["EventBus (pub/sub)<br/>carimba tick/fase/certame<br/>público: rationale oculto · auditoria: integral"]
+    ATA[("Ata JSONL<br/>TenderRecord")]
+
+    R["Runner<br/>série de certames · choque de custo<br/>ordem aleatória por tick"]
+
+    subgraph BIDDERS["Licitantes (BaseBidder) — só enxergam o estado público + o próprio custo"]
+        B1["Bidder (reativo)<br/>regra condição-ação"]
+        B2["BDIBidder<br/>crenças sobre concorrentes<br/>desejos → intenções → planos"]
+        B3["LLMBidder<br/>prompt + memória de certames<br/>saída estruturada + guardrails"]
+    end
+
+    LLM["LLMClient<br/>Agno (OpenAI / Anthropic / Ollama)<br/>Mock · Scripted · Cache"]
+
+    T -- "tender_notice · phase_change<br/>leaderboard_update · bid_rejected<br/>tender_result" --> BUS
+    BUS -- "proposal (lances)" --> T
+    BUS --> B1 & B2 & B3
+    B1 & B2 & B3 -- "proposal · bidder_status" --> BUS
+    BUS --> ATA
+    B3 <--> LLM
+    R -. "avança relógio,<br/>entrega caixas de entrada" .-> C
+    R -.-> BIDDERS
+    R -.-> T

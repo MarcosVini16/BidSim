@@ -1,0 +1,30 @@
+[project]
+name = "bidsim"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "Marcos Vinicius", email = "marcos2005.machado@gmail.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "jsonlines>=4.0.0",
+    "pydantic>=2.14.2",
+]
+
+[project.scripts]
+bidsim = "bidsim:main"
+
+[build-system]
+requires = ["uv_build>=0.13.5,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.4.1",
+    "ruff>=0.17.3",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]

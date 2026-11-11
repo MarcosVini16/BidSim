@@ -1,0 +1,32 @@
+import json
+
+from src.bidsim import build_demo
+from src.phase import Phase
+
+
+def test_demo_series_runs_end_to_end(tmp_path):
+    log = tmp_path / "ata.jsonl"
+    runner, agents = build_demo(n_tenders=5, seed=1, llm_spec="mock", log_path=str(log), reflect=True)
+    results = runner.run()
+
+    assert len(results) == 5
+    floors = {a.agent_id: a.minimum_price() for a in agents}
+    for r in results:
+        assert r["status"] == "adjudicado"
+        assert r["winner"] in floors
+        assert r["price"] >= floors[r["winner"]] - 1e-6  # ninguém vence abaixo do próprio piso
+        assert 0 <= r["desagio_pct"] <= 100
+
+    rows = [json.loads(line) for line in log.read_text().splitlines()]
+    assert len(rows) == len(runner.event_bus.history)
+    assert {r["tender_id"] for r in rows} == {1, 2, 3, 4, 5}
+    phases = [r["content"] for r in rows if r["topic"] == "phase_change" and r["tender_id"] == 1]
+    assert phases == [Phase.PROPOSAL, Phase.DISPUTE, Phase.JUDGEMENT, Phase.CLOSED]
+    # Só o ambiente (agent_id 0) muda de fase
+    assert all(r["agent_id"] == 0 for r in rows if r["topic"] == "phase_change")
+
+
+def test_same_seed_is_reproducible():
+    r1, _ = build_demo(3, seed=7, llm_spec="mock", log_path=None, reflect=False)
+    r2, _ = build_demo(3, seed=7, llm_spec="mock", log_path=None, reflect=False)
+    assert r1.run() == r2.run()
