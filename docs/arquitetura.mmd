@@ -1,29 +1,32 @@
-
 flowchart TB
-    subgraph ENV["Ambiente (máquina de estados determinística)"]
-        T["Tender<br/>fases · prazos · validação de lances<br/>placar · regra de menor preço · deságio"]
+    subgraph ENV["Ambiente (determinístico)"]
+        T["Tender<br/>fases · prazos · triagem<br/>placar · regra de preço<br/>conversas (ConversationTracker)<br/>adjudicação"]
         C["SimulationClock<br/>ticks"]
+        N["Natureza (Runner)<br/>custo real e estimado<br/>capacidade · documentos"]
     end
 
-    BUS["EventBus (pub/sub)<br/>carimba tick/fase/certame<br/>público: rationale oculto · auditoria: integral"]
+    BUS["EventBus + Port<br/>autoria · catálogo de atos · READ_POLICY<br/>destinatário · bus_violation"]
     ATA[("Ata JSONL<br/>TenderRecord")]
+    SPEC[["protocols.yaml<br/>ProtocolSpec"]]
 
-    R["Runner<br/>série de certames · choque de custo<br/>ordem aleatória por tick"]
-
-    subgraph BIDDERS["Licitantes (BaseBidder) — só enxergam o estado público + o próprio custo"]
-        B1["Bidder (reativo)<br/>regra condição-ação"]
-        B2["BDIBidder<br/>crenças sobre concorrentes<br/>desejos → intenções → planos"]
-        B3["LLMBidder<br/>prompt + memória de certames<br/>saída estruturada + guardrails"]
+    subgraph BIDDERS["Licitantes — estado público + custo estimado próprio"]
+        B1["Bidder (reativo)"]
+        B2["BDIBidder<br/>crenças · desejos · intenções · planos<br/>viés de custo · teto acreditado"]
+        B3["LLMBidder<br/>prompt + histórico<br/>saída estruturada + guardrails"]
     end
 
-    LLM["LLMClient<br/>Agno (OpenAI / Anthropic / Ollama)<br/>Mock · Scripted · Cache"]
+    P["Pregoeiro<br/>negociação · diligência<br/>habilitação · convocação do próximo"]
+    CT["Controle<br/>regras sobre a ata<br/>alertas com evidência · replay"]
+    LLM["LLMClient<br/>Agno (Anthropic/OpenAI/Ollama)<br/>Mock · Scripted · Cache"]
 
-    T -- "tender_notice · phase_change<br/>leaderboard_update · bid_rejected<br/>tender_result" --> BUS
-    BUS -- "proposal (lances)" --> T
-    BUS --> B1 & B2 & B3
-    B1 & B2 & B3 -- "proposal · bidder_status" --> BUS
+    T -- "tender_notice · phase_change · leaderboard<br/>tender_result · ranking (só Pregoeiro)<br/>bid/act_rejected (privados)" --> BUS
+    BIDDERS -- "propostas (seladas: só o ambiente lê)<br/>respostas de julgamento (privadas)" --> BUS
+    P -- "pedidos privados · decisões públicas" --> BUS
+    CT -- "alert · audit_complete" --> BUS
+    BUS --> T & BIDDERS & P
+    BUS -- "nível auditoria" --> CT
     BUS --> ATA
+    SPEC -.-> T & P
     B3 <--> LLM
-    R -. "avança relógio,<br/>entrega caixas de entrada" .-> C
-    R -.-> BIDDERS
-    R -.-> T
+    N -. "custos · documentos" .-> BIDDERS
+    C -.-> T

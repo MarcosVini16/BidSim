@@ -1,0 +1,48 @@
+# Threat model — BidSim (CP10)
+
+O simulador só é confiável se as regras do edital valerem para todos os agentes, inclusive
+um LLM que responda algo inesperado ou um agente com bug. As defesas ficam **fora do
+prompt**: no barramento (autoria e permissões) e no ambiente (triagem e protocolo).
+
+## Fronteiras de autoridade
+
+| Fronteira | Quem decide | Código |
+| --- | --- | --- |
+| Quem é quem | registro único por ID; papel fixo; ID 0 reservado ao ambiente | `EventBus.register`, `Port` |
+| O que cada papel pode dizer | catálogo de atos (`senders`) | `ACTS`, `publish_allowed` |
+| O que cada papel pode ler | `READ_POLICY`; nível `audit` só para ambiente e Controle | `EventBus._subscribe` |
+| Forma do conteúdo | schema Pydantic estrito por ato | `src/models/acts.py` |
+| Ordem das conversas | `protocols.yaml` | `ConversationTracker` |
+| Validade no certame | triagem do ambiente (autenticidade, certame, fase, tick, credenciamento, regras de preço) | `Tender._screen`, `validate_bid`, `_on_judgement_act`, `_on_decision` |
+| Mudança de fase e adjudicação | só o ambiente | `Tender._change_phase` |
+
+## Ameaças, defesas e testes
+
+| Ameaça | Defesa | Teste |
+| --- | --- | --- |
+| Licitante lê propostas seladas, a classificação ou o valor sigiloso | `proposal` e `ranking` fora da `READ_POLICY` do licitante; edital publicado sem o valor | `test_bidder_cannot_read_sealed_proposals_ranking_or_incidents`, `test_no_bidder_ever_receives_a_sealed_proposal`, `test_confidential_benchmark_is_hidden...` |
+| Publicar em nome de outro | autor carimbado pelo `Port`; ID único | `test_author_is_stamped_by_the_port`, `test_registration_rules` |
+| Licitante muda fase, publica placar, habilita a si mesmo, negocia | catálogo por papel → `bus_violation` | `test_bidder_cannot_publish_acts_of_other_roles`, `test_bidder_cannot_force_phase_change` |
+| Pregoeiro vira orquestrador (muda fase, dá lance) | catálogo por papel | `test_pregoeiro_cannot_change_phase_or_bid`, `test_pregoeiro_never_publishes_phase_changes` |
+| Pregoeiro pula a ordem de classificação, habilita sem documentos, declara fracasso cedo | ambiente recusa (`act_rejected`) e o Controle sinaliza | `test_pregoeiro_cannot_skip_classification_order`, `test_pregoeiro_cannot_habilitate_without_documents...`, `test_rejected_pregoeiro_acts_are_flagged_by_controle` |
+| Lance NaN, ±inf, texto, booleano, ≤ 0, campos extras | schema estrito → `bus_violation`; `validate_bid` também recusa | `test_invalid_bid_values_are_rejected_without_exception` (12 casos), `test_extra_fields...` |
+| Evento forjado fora do barramento, de outro certame, de tick futuro, atrasado de outra fase | `Tender._screen` | `test_forged_event_outside_the_bus_is_rejected`, `test_message_from_another_tender...`, `test_future_tick...`, `test_late_proposal...` |
+| Remetente não registrado, ID do ambiente, licitante não credenciado | `_screen` (papel + credenciamento) | `test_unregistered_and_environment_ids_cannot_bid`, `test_registered_but_not_credentialed_bidder_is_rejected` |
+| Resposta fora do protocolo, contraproposta que sobe o preço, aceite por outro preço, resposta atrasada | `ConversationTracker` + regras de conteúdo | `test_bidder_cannot_answer_a_negotiation_that_was_not_opened`, `test_counter_offer_cannot_raise_price...`, `test_reply_after_deadline_is_rejected` |
+| LLM devolve NaN, texto, ação inexistente; provedor cai | schema (`LLMDecision`, `LLMNegotiation`, `allow_inf_nan=False`) + guardrails + ação segura | `tests/agents/test_llm_bidder.py`, `test_llm_provider_outage_gives_safe_actions` |
+| Agente com bug levanta exceção | Runner isola o agente no certame; `agent_failure` na ata | `test_crashing_agent_is_isolated_and_logged` |
+| Controle acusa sem base | alerta exige evidência existente na ata; regra de rodízio exige ciclo regular **e** ausência de disputa | `test_alert_requires_evidence`, `test_legitimate_rotation_from_capacity_is_not_flagged` |
+
+## Observabilidade
+
+- A ata (`logs/ata_*.jsonl`) guarda todo evento com `rationale` integral, `conversation_id`
+  e `in_reply_to`: uma conversa inteira é reconstruível filtrando por `conversation_id`.
+- Incidentes (`bus_violation`, `agent_failure`) têm visibilidade `audit`: entram na ata, não
+  chegam aos licitantes.
+- Segredos: a chave de API é lida só do ambiente (`ANTHROPIC_API_KEY`) e nunca vai para a ata;
+  o `rationale` do LLM guarda `modelo` e `prompt_hash`, não o prompt.
+
+## Fora do escopo
+
+Approval gate humano e tools externas (CP7); criptografia do JSONL; agentes maliciosos com
+acesso ao processo Python (o modelo de ameaça é o de agentes que só falam pelo barramento).

@@ -1,0 +1,48 @@
+# Métricas do BidSim (CP3). Fonte de dados: results/dsm3_certames.csv e dsm3_propostas.csv,
+# gerados por experiments/dsm3_evidencias.py. Custos reais vêm do registro da natureza
+# (Runner.logs), que nenhum agente vê.
+
+competitividade:
+  desagio_pct:
+    definicao: 100 * (valor_referencia - preco_adjudicado) / valor_referencia
+    fonte: tender_result.desagio_pct
+  eficiencia_alocativa:
+    definicao: fração dos certames adjudicados vencidos pelo licitante de menor custo real
+    fonte: dsm3_certames.csv (efficient)
+    leitura: no modo aberto com custo conhecido a teoria prevê ~100%; abaixo disso há erro de crença ou estratégia
+  desvio_do_equilibrio:
+    definicao: proposta - b(c), com b(c) = c + (b - c)/n para custos uniformes em [a, b] (modo fechado)
+    fonte: dsm3_propostas.csv
+  lucro_real:
+    definicao: preco_adjudicado - custo_real_do_vencedor (pode ser negativo com custo incerto)
+    fonte: dsm3_certames.csv (profit_true)
+  participantes_efetivos:
+    definicao: número de licitantes com proposta válida
+    fonte: tender_result.participants
+
+julgamento:
+  reducao_por_negociacao:
+    definicao: preco_apos_disputa - preco_adjudicado
+    fonte: dsm3_certames.csv (price_cut_by_negotiation)
+  eliminacoes:
+    definicao: desclassificações + inabilitações por certame
+    fonte: tender_result.disqualified, tender_result.inhabilitated
+  atos_nao_praticados:
+    definicao: atos obrigatórios ausentes quando o julgamento esgota o prazo
+    fonte: tender_result.atos_nao_praticados
+
+deteccao:
+  precisao:
+    definicao: alertas em cenários com irregularidade plantada / todos os alertas
+    gabarito: cenários de teste (tests/scenarios.py); o Controle não tem acesso a ele
+  revocacao:
+    definicao: cenários plantados com alerta / cenários plantados
+  falsos_positivos_por_certame:
+    definicao: alertas em temporadas honestas / certames dessas temporadas
+
+cognicao:
+  margem_sobre_custo_estimado:
+    definicao: proposta / custo_estimado - 1, por tipo de licitante ao longo da temporada
+    fonte: dsm3_propostas.csv (markup_on_estimate)
+  vies_de_custo_aprendido:
+    definicao: BDIBidder.cost_bias (média móvel de custo real / estimado - 1)

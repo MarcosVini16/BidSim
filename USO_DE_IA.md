@@ -1,6 +1,56 @@
-# Uso de IA — DSM2
+# Uso de IA
 
-> Rascunho. Revise, complete com o seu próprio uso e ajuste ao formato pedido pelo professor.
+## DSM3
+
+### Ferramenta
+
+- Claude (Anthropic), sessão de 16/11/2026, trabalhando sobre a branch `dsm3` do repositório.
+- O plano do DSM3 (documento "Planejamento DSM3 — BidSim") foi elaborado com a IA a partir do
+  feedback do professor no DSM2 e dos requisitos da etapa.
+
+### O que foi feito com apoio de IA
+
+| Parte | Contribuição da IA | Revisão / decisão do autor |
+|---|---|---|
+| Reorganização do repositório | Remoção das pastas aninhadas `BidSim/BidSim` criadas por um `rsync` com caminho errado | _preencher_ |
+| Catálogo de atos e barramento (`acts.py`, `event_bus.py`) | `Port` com autoria, permissões de publicação/leitura, destinatário, schemas estritos, `bus_violation` | _preencher_ |
+| Protocolos (`protocols.yaml`, `protocol.py`) | Máquinas de estado do certame e das conversas; `ProtocolSpec` e `ConversationTracker` | _preencher_ |
+| Ambiente (`tender.py`, `runner.py`) | Triagem de mensagens, modo fechado, valor sigiloso, fases de julgamento e controle, adjudicação com vício; natureza (custo incerto, capacidade, documentos), isolamento de falhas, `kill` | _preencher_ |
+| Pregoeiro e Controle | Implementação completa a partir do desenho do DSM1 | _preencher_ |
+| Licitantes | Respostas de julgamento; BDI com planos de negociação, crença sobre viés de custo e valor sigiloso, plano de proposta selada; LLM com `LLMNegotiation` e guardrails | _preencher_ |
+| Testes | 122 testes novos (protocolo, Pregoeiro, Controle, adversariais, falhas, cenários e2e, invariantes) e atualização dos antigos | _preencher_ |
+| Evidências | `experiments/dsm3_evidencias.py`, `experiments/figuras.py`, `results/` | _preencher_ |
+| Documentação | `README.md`, `docs/protocolo.md`, `formal_model.md`, `threat_model.md`, `CHECKPOINTS.md`, `metrics.yaml` | _preencher_ |
+
+### Correções e decisões durante a sessão
+
+- **Correções do DSM2 refeitas.** As correções de validação de lances e permissões do
+  barramento feitas depois da entrega do DSM2 (87 testes) não estavam no GitHub; a branch
+  `dsm3` reimplementa essas proteções com um desenho novo (catálogo de atos + `Port`).
+- **Regra de rodízio do Controle.** A primeira versão (alternância + ausência de disputa)
+  acusou licitantes honestos no modo fechado. A IA acrescentou a exigência de ciclo regular
+  (A, B, C, A, B, C) e uma folga maior para o modo fechado; a taxa de falso positivo ficou em
+  3 alertas de gravidade baixa/média em 1.200 certames honestos.
+- **Teste de eficiência.** Um teste esperava 100% de eficiência no modo aberto; a investigação
+  mostrou que o BDI às vezes desiste cedo por crença errada. O teste passou a aceitar ≥ 90% e
+  o achado foi documentado no README.
+- **Erros da IA encontrados pelos testes**: invariante que não considerava alertas de
+  temporada citando vários certames; teste de LLM que não colocava o agente na fase de
+  julgamento; teste adversarial que encerrava o certame por falta de propostas.
+
+### Verificação
+
+- `uv run pytest`: 144 aprovados, 1 pulado (Agno não instalado no ambiente da sessão).
+- `uv run python -m experiments.dsm3_evidencias` e `experiments.figuras` regeneram `results/`.
+- **Não verificado nesta sessão**: chamada real à API da Anthropic (sem chave no ambiente).
+
+### Responsabilidade humana
+
+_Preencher: o que você leu, executou e alterou; quais decisões de projeto foram suas._
+
+---
+
+## DSM2
 
 ## Ferramenta
 
