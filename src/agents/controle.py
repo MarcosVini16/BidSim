@@ -18,9 +18,10 @@ Regras por certame:
 - ``preco_alto_baixa_dispersao``: deságio baixo com propostas muito próximas entre si.
 
 Regra de temporada:
-- ``rodizio_vencedores``: vencedores alternam em padrão regular **e** os demais membros do
-  grupo não disputam (não cobrem lances). Rodízio com disputa real (ex.: capacidade
-  limitada) não é sinalizado.
+- ``rodizio_vencedores``: vencedores alternam em ciclo regular (A, B, C, A, B, C...) **e**
+  os demais membros do grupo não disputam (não cobrem lances; no modo fechado, propõem
+  muito acima do vencedor). Rodízio com disputa real (ex.: capacidade limitada) não é
+  sinalizado.
 """
 
 import statistics
@@ -32,7 +33,9 @@ from src.models.acts import Alert, AuditComplete, Role
 from src.models.event import Event
 from src.phase import Phase
 
-COVER_GAP = 0.10  # proposta >= 10% acima do preço final, sem cobrir
+COVER_GAP = 0.02  # proposta >= 2% acima do preço final, sem nenhum lance nem desistência declarada
+SEALED_COVER_GAP = 0.10  # no modo fechado, diferenças de margem são normais: exige folga maior
+PERIODICITY = 0.8  # fração de posições em que o vencedor repete o de k certames antes (k = tamanho do grupo)
 LOW_DESAGIO = 5.0  # %
 LOW_CV = 0.02
 SEASON_WINDOW = 12
@@ -160,6 +163,8 @@ def season_rules(summaries: list[dict]) -> list[Alert]:
     if not (2 <= len(group) <= 4) or min(counts.values()) < 2:
         return []
     alternation = sum(a != b for a, b in zip(winners, winners[1:])) / (len(winners) - 1)
+    k = len(group)
+    periodic = sum(winners[i] == winners[i - k] for i in range(k, len(winners))) / (len(winners) - k)
     weak = 0
     for s in window:
         losers = group - {s["winner"]}
@@ -167,11 +172,12 @@ def season_rules(summaries: list[dict]) -> list[Alert]:
             weak += not (losers & s["lower_bidders"])
         else:
             props = s["proposals"]
-            weak += all(props.get(lid, float("inf")) >= s["price"] * (1 + COVER_GAP) for lid in losers)
+            weak += all(props.get(lid, float("inf")) >= s["price"] * (1 + SEALED_COVER_GAP) for lid in losers)
     weak_frac = weak / len(window)
-    if alternation >= 0.9 and weak_frac >= 0.6:
+    if alternation >= 0.9 and periodic >= PERIODICITY and weak_frac >= 0.6:
         return [_alert(window[-1]["tender_id"], "rodizio_vencedores", "alta", "rodizio_vencedores",
-                       f"Licitantes {sorted(group)} alternam vitórias ({alternation:.0%} de trocas) e não disputam entre si "
+                       f"Licitantes {sorted(group)} alternam vitórias em ciclo regular ({periodic:.0%} periódico) "
+                       f"e não disputam entre si "
                        f"em {weak_frac:.0%} dos últimos {len(window)} certames.",
                        [s["result_evt"] for s in window], "apurar")]
     return []

@@ -99,3 +99,83 @@ def test_learns_to_withdraw_early_across_tenders():
     # Nunca lançou abaixo do próprio piso
     bids = [e.content.price for e in bus.history if e.agent_id == 2 and e.topic == "proposal"]
     assert min(bids) >= bdi.minimum_price() - 1e-6
+
+
+# ---------------------------------------------------------------- DSM3
+from src.models.acts import NegotiationRequest  # noqa: E402
+
+
+def neg_request(target, current, rnd=1):
+    return Event(evt_id=0, tick=5, phase="judgement", agent_id=90, topic="judgement", action="negotiation_request",
+                 content=NegotiationRequest(target_price=target, current_price=current, round=rnd),
+                 recipient=1, conversation_id="c1")
+
+
+def make_bdi(cost=800, confidential=False):
+    from src.models.acts import Role
+    bus = EventBus()
+    bus.register(90, Role.PREGOEIRO)
+    a = BDIBidder(1, cost=cost, ideal_margin=0.25, minimum_margin=0.05, event_bus=bus)
+    n = TenderNotice(id=1, title="t", description="d", benchmark_price=None if confidential else 1000.0,
+                     minimum_decrement=10.0, confidential_benchmark=confidential)
+    a.perceive([evt("tender_notice", n), evt("phase_change", Phase.JUDGEMENT)])
+    return bus, a
+
+
+def last_reply(bus):
+    e = [x for x in bus.history if x.agent_id == 1][-1]
+    return e.action, getattr(e.content, "price", None), e.rationale.get("plano")
+
+
+def test_bdi_negotiation_plans():
+    bus, a = make_bdi(cost=800)  # piso 840
+    a.perceive([neg_request(880, 900)])
+    a.act()
+    assert last_reply(bus) == ("accept_offer", 880, "aceitar_alvo")
+    a.perceive([neg_request(820, 900)])
+    a.act()
+    assert last_reply(bus) == ("counter_offer", 860.0, "contraproposta_dividida")
+    a.perceive([neg_request(820, 840)])
+    a.act()
+    assert last_reply(bus)[0::2] == ("refuse_offer", "recusar")
+
+
+def test_bdi_counters_just_below_believed_confidential_benchmark():
+    bus, a = make_bdi(cost=800, confidential=True)
+    a.benchmark_belief = 1000.0  # aprendido dos resultados anteriores
+    a.perceive([neg_request(1000, 1100)])
+    a.act()
+    assert last_reply(bus)[0] == "accept_offer"  # alvo cobre o piso: aceita
+    a.perceive([neg_request(830, 1100)])  # alvo abaixo do piso; teto acreditado 1000 cobre o piso
+    a.act()
+    assert last_reply(bus) == ("counter_offer", 999.99, "contraproposta_teto")
+
+
+def test_bdi_learns_benchmark_from_results():
+    bus, a = make_bdi(cost=800, confidential=True)
+    a.perceive([evt("tender_result", {"winner": 2, "price": 900, "benchmark": 1000.0, "final_bids": {2: 900}})])
+    assert a.benchmark_belief == 1000.0 and a.benchmark == 1000.0
+
+
+def test_bdi_cost_bias_belief_raises_floor_after_underestimation():
+    bus, a = make_bdi(cost=800)
+    floor_before = a.minimum_price()
+    a.perceive([evt("tender_result", {"winner": 1, "price": 900, "benchmark": 1000.0, "final_bids": {1: 900}})])
+    a.perceive([Event(evt_id=0, tick=9, phase="closed", agent_id=0, topic="execution", action="execution",
+                      content={"tender_id": 1, "true_cost": 880.0, "price": 900, "profit": 20.0}, recipient=1)])
+    assert a.cost_bias > 0.04
+    assert a.minimum_price() > floor_before
+    assert a.profit == 20.0  # lucro com o custo real
+    assert any(t["tipo"] == "revisao_vies_custo" for t in a.trace)
+
+
+def test_bdi_sealed_proposal_undercuts_rival_typical_bid():
+    bus = EventBus()
+    a = BDIBidder(1, cost=700, ideal_margin=0.25, minimum_margin=0.05, event_bus=bus, min_observations=1)
+    a.perceive([evt("tender_result", {"winner": 2, "price": 850, "final_bids": {1: 900, 2: 850}})])
+    n = TenderNotice(id=2, title="t", description="d", benchmark_price=1000.0, minimum_decrement=10.0, dispute_mode="fechado")
+    a.perceive([evt("tender_notice", n), evt("phase_change", Phase.PROPOSAL)])
+    a.act()
+    e = bus.history[-1]
+    assert e.rationale["plano"] == "proposta_selada"
+    assert e.content.price == 840.0  # abaixo do lance típico do rival (850 - 10), acima do piso 735

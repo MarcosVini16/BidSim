@@ -124,3 +124,79 @@ def test_client_factory_prefers_anthropic_when_key_present(monkeypatch):
     assert make_llm_client().model_name == "anthropic:claude-haiku-5-5"
     assert make_llm_client("anthropic:claude-sonnet-5-5").model_name == "anthropic:claude-sonnet-5-5"
     assert isinstance(make_llm_client("mock"), MockLLMClient)
+
+
+# ---------------------------------------------------------------- DSM3: negociação
+from src.agents.llm_client import LLMNegotiation  # noqa: E402
+from src.models.acts import NegotiationRequest, Role  # noqa: E402
+
+
+def neg_event(target, current):
+    return Event(evt_id=0, tick=5, phase="judgement", agent_id=90, topic="judgement", action="negotiation_request",
+                 content=NegotiationRequest(target_price=target, current_price=current, round=1), recipient=1,
+                 conversation_id="c1")
+
+
+def negotiating(responder, cost=800):
+    bus = EventBus()
+    bus.register(90, Role.PREGOEIRO)
+    client = ScriptedLLMClient(responder)
+    a = LLMBidder(1, cost, 0.25, 0.05, bus, client=client)
+    start_proposal(a)
+    a.perceive([evt("phase_change", Phase.JUDGEMENT)])
+    return bus, a
+
+
+def reply(bus):
+    e = [x for x in bus.history if x.agent_id == 1][-1]
+    return e.action, getattr(e.content, "price", None), e.rationale["guardrails"]
+
+
+def test_llm_negotiation_accept_below_floor_becomes_counter_at_floor():
+    bus, a = negotiating(lambda s, c, p: LLMNegotiation(action="aceitar"))
+    a.perceive([neg_event(800, 900)])  # piso 840
+    a.act()
+    action, price, notes = reply(bus)
+    assert (action, price) == ("counter_offer", 840.0) and notes
+
+
+def test_llm_negotiation_counter_at_or_below_target_becomes_accept():
+    bus, a = negotiating(lambda s, c, p: LLMNegotiation(action="contrapropor", price=850))
+    a.perceive([neg_event(860, 900)])
+    a.act()
+    assert reply(bus)[:2] == ("accept_offer", 860.0)
+
+
+def test_llm_negotiation_counter_not_lowering_becomes_refuse():
+    bus, a = negotiating(lambda s, c, p: LLMNegotiation(action="contrapropor", price=950))
+    a.perceive([neg_event(820, 900)])
+    a.act()
+    assert reply(bus)[0] == "refuse_offer"
+
+
+def test_llm_negotiation_failure_is_a_safe_refusal():
+    def boom(s, c, p):
+        raise TimeoutError("provedor fora do ar")
+    bus, a = negotiating(boom)
+    a.perceive([neg_event(820, 900)])
+    a.act()
+    action, _, notes = reply(bus)
+    assert action == "refuse_offer" and notes[0].startswith("erro_llm")
+
+
+def test_llm_schema_rejects_non_finite_prices():
+    with pytest.raises(Exception):
+        LLMDecision(action="cobrir", price=float("nan"))
+    with pytest.raises(Exception):
+        LLMNegotiation(action="contrapropor", price=float("inf"))
+
+
+def test_llm_prompt_mentions_sealed_mode_and_confidential_benchmark():
+    seen = []
+    bus = EventBus()
+    a = LLMBidder(1, 800, 0.25, 0.05, bus, client=ScriptedLLMClient(lambda s, c, p: seen.append(p) or LLMDecision(action="abster")))
+    n = TenderNotice(id=1, title="t", description="d", benchmark_price=None, minimum_decrement=10.0,
+                     dispute_mode="fechado", confidential_benchmark=True)
+    a.perceive([evt("tender_notice", n), evt("phase_change", Phase.PROPOSAL)])
+    a.act()
+    assert "SIGILOSO" in seen[0] and "fechado" in seen[0]

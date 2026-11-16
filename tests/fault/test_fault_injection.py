@@ -1,0 +1,92 @@
+"""Injeção de falhas: o certame sempre termina, e a falha vira registro auditável."""
+
+from src.agents.bidder import Bidder
+from src.agents.controle import Controle
+from src.agents.llm_bidder import LLMBidder
+from src.agents.llm_client import ScriptedLLMClient
+from src.phase import Phase
+from tests import scenarios
+from tests.doubles import CrashingBidder
+from tests.invariants import check_season
+
+
+def test_pregoeiro_killed_in_judgement_gives_flawed_result_and_alert():
+    runner, _ = scenarios.default(n=3)
+    runner.kill(scenarios.PREGOEIRO_ID, at_phase=Phase.JUDGEMENT)
+    results = runner.run()
+    check_season(runner)
+    for r in results:
+        assert r["status"] == "adjudicado_com_vicio"
+        assert set(r["atos_nao_praticados"]) >= {"negociacao", "habilitacao"}
+        assert any(a["tipo"] == "ato_nao_praticado" for a in r["alerts"])
+
+
+def test_pregoeiro_killed_with_price_above_confidential_benchmark_fails_the_tender():
+    runner, _ = scenarios.custom([(Bidder, 900.0), (Bidder, 950.0)], 1, dispute_mode="fechado", confidential_benchmark=True)
+    runner.kill(scenarios.PREGOEIRO_ID, at_phase=Phase.JUDGEMENT)
+    r = runner.run()[0]
+    assert r["status"] == "fracassado"  # sem negociação não há como adjudicar acima da referência
+
+
+def test_controle_killed_tender_still_closes_and_audit_can_be_redone_later():
+    runner, _ = scenarios.default(n=3)
+    runner.kill(scenarios.CONTROLE_ID)
+    results = runner.run()
+    assert all(r["audited"] is False and r["alerts"] == [] for r in results)
+    assert not [e for e in runner.event_bus.history if e.action == "audit_complete"]
+    # auditoria post hoc sobre a mesma ata
+    assert Controle.replay(runner.event_bus.history) == []  # temporada limpa
+    runner2, _ = scenarios.default(n=3)
+    runner2.kill(scenarios.CONTROLE_ID)
+    runner2.kill(scenarios.PREGOEIRO_ID, at_phase=Phase.JUDGEMENT)
+    runner2.run()
+    assert {a.tipo for a in Controle.replay(runner2.event_bus.history)} == {"ato_nao_praticado"}
+
+
+def test_bidder_killed_during_dispute_stops_bidding_and_tender_completes():
+    runner, bidders = scenarios.default(n=1)
+    runner.kill(2, at_phase=Phase.DISPUTE)
+    r = runner.run()[0]
+    check_season(runner)
+    assert r["status"] == "adjudicado"
+    assert not [e for e in runner.event_bus.history if e.agent_id == 2 and e.action == "lower_bid"]
+
+
+def test_crashing_agent_is_isolated_and_logged():
+    runner, _ = scenarios.custom([(Bidder, 800.0), (Bidder, 820.0), (CrashingBidder, 700.0)], 2)
+    results = runner.run()
+    check_season(runner)
+    fails = [e for e in runner.event_bus.history if e.action == "agent_failure"]
+    assert fails and fails[0].content["agent_id"] == 3 and fails[0].visibility == "audit"
+    assert all(r["status"].startswith("adjudicado") for r in results)
+
+
+def test_llm_provider_outage_gives_safe_actions():
+    def down(schema, ctx, prompt):
+        raise ConnectionError("provedor fora do ar")
+    spec = [(Bidder, 800.0), (Bidder, 820.0),
+            lambda i, bus: LLMBidder(i, 700.0, 0.25, 0.05, bus, client=ScriptedLLMClient(down))]
+    runner, agents = scenarios.custom(spec, 2)
+    results = runner.run()
+    check_season(runner)
+    llm = agents[2]
+    assert llm.decisions and all(d["guardrails"][0].startswith("erro_llm") for d in llm.decisions)
+    assert all(r["winner"] != 3 for r in results)  # falha vira ação segura (abster/aguardar), não lance
+    assert not runner.failures
+
+
+def test_all_bidders_killed_gives_deserted_tender():
+    runner, bidders = scenarios.default(n=2)
+    for b in bidders:
+        runner.kill(b.agent_id)
+    results = runner.run()
+    assert [r["status"] for r in results] == ["deserto", "deserto"]
+
+
+def test_killed_then_revived_pregoeiro_resumes():
+    runner, _ = scenarios.default(n=2)
+    runner.kill(scenarios.PREGOEIRO_ID, at_phase=Phase.JUDGEMENT)
+    runner.run_tender(1)
+    runner.revive(scenarios.PREGOEIRO_ID)
+    r = runner.run_tender(2)
+    assert runner.results[0]["status"] == "adjudicado_com_vicio" and r["status"] == "adjudicado"

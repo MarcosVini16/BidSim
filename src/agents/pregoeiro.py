@@ -151,7 +151,7 @@ class Pregoeiro(Agent):
 
     # ------------------------------------------------------------------ negociação
     def _request_negotiation(self):
-        c, price = self.candidate, self.prices[self.candidate]
+        price = self.prices[self.candidate]
         if self.round == 0:
             self.target = round(self.benchmark if price > self.benchmark else price * (1 - self.negotiation_ask), 2)
         if self.target >= price - 0.005:
@@ -192,8 +192,7 @@ class Pregoeiro(Agent):
                 if e.content.price <= self.benchmark + 1e-6 and (self.round >= self.rounds or e.content.price <= self.target):
                     self._close_negotiation(agreed=True)
                 elif self.round < self.rounds:
-                    self.stage = "negociar_rodada"
-                    self._request_negotiation_round()
+                    self._request_negotiation()
                 else:
                     self._close_negotiation(agreed=False)
             case "refuse_offer":
@@ -214,9 +213,6 @@ class Pregoeiro(Agent):
                     self.stage = "concluido"
                 else:
                     self._eliminate("inhabilitate", "documentação incompleta", conversation=True)
-
-    def _request_negotiation_round(self):
-        self._request_negotiation()
 
     def _on_timeout(self):
         try:
