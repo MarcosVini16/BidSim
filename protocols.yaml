@@ -1,0 +1,75 @@
+# Protocolos de interação do BidSim (CP3).
+#
+# Cada protocolo é uma máquina de estados Π = ⟨Q, q0, M, δ, F⟩ (livro, eq. 3.3):
+#   states      Q  — estados da conversa
+#   initial     q0
+#   transitions δ  — (estado, ato) → estado; combinação ausente = transição inválida
+#   terminal    F
+#   timeouts    estado → nome do parâmetro (em ticks) após o qual o evento "timeout" dispara
+#
+# Os eventos são os nomes dos atos do catálogo (src/models/acts.py), mais eventos do relógio
+# do ambiente (sufixo _deadline / timeout). O código consulta este arquivo por meio de
+# src/protocol.py (ProtocolSpec); tests/protocol/test_protocol_contract.py verifica o contrato.
+
+certame:
+  description: Fases do certame. Só o ambiente (Tender) dispara estas transições.
+  initial: publication
+  terminal: [closed]
+  transitions:
+    - [publication, published, proposal]
+    - [proposal, no_proposals, closed]                 # certame deserto
+    - [proposal, proposals_closed_open, dispute]       # modo aberto
+    - [proposal, proposals_closed_sealed, judgement]   # modo fechado: proposta selada é o lance final
+    - [dispute, dispute_closed, judgement]             # quiescência ou tempo máximo
+    - [judgement, adjudicated, control]                # Pregoeiro habilitou alguém
+    - [judgement, failed, control]                     # Pregoeiro declarou fracassado
+    - [judgement, judgement_timeout, control]          # Pregoeiro não concluiu: atos não praticados
+    - [judgement, rule_judgement, control]             # julgamento só pela regra (linha de base do DSM2)
+    - [control, audit_complete, closed]
+    - [control, audit_timeout, closed]                 # Controle ausente: resultado sem auditoria
+  timeouts:
+    proposal: proposal_ticks
+    dispute: dispute_max_ticks
+    judgement: judgement_max_ticks
+    control: control_max_ticks
+
+negociacao:
+  description: Pregoeiro negocia com o colocado em análise (art. 61 da Lei 14.133/2021).
+  initial: start
+  terminal: [closed]
+  transitions:
+    - [start, negotiation_request, awaiting]
+    - [awaiting, accept_offer, agreed]
+    - [awaiting, counter_offer, countered]
+    - [awaiting, refuse_offer, refused]
+    - [awaiting, timeout, refused]
+    - [countered, negotiation_request, awaiting]       # nova rodada
+    - [countered, close_negotiation, closed]
+    - [agreed, close_negotiation, closed]
+    - [refused, close_negotiation, closed]
+  timeouts:
+    awaiting: reply_ticks
+
+diligencia:
+  description: Pregoeiro pede justificativa de exequibilidade antes de desclassificar.
+  initial: start
+  terminal: [answered, unanswered]
+  transitions:
+    - [start, diligence_request, awaiting]
+    - [awaiting, diligence_response, answered]
+    - [awaiting, timeout, unanswered]
+  timeouts:
+    awaiting: reply_ticks
+
+habilitacao:
+  description: Pregoeiro convoca o licitante e decide sobre a documentação.
+  initial: start
+  terminal: [habilitated, inhabilitated]
+  transitions:
+    - [start, habilitation_call, awaiting]
+    - [awaiting, habilitation_docs, submitted]
+    - [awaiting, timeout, inhabilitated]
+    - [submitted, habilitate, habilitated]
+    - [submitted, inhabilitate, inhabilitated]
+  timeouts:
+    awaiting: reply_ticks

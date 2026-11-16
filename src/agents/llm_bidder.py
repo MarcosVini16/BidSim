@@ -20,20 +20,25 @@ from src.agents.base_bidder import BaseBidder
 from src.agents.llm_client import (
     LLMClient,
     LLMDecision,
+    LLMNegotiation,
     LLMReflection,
     MockLLMClient,
     prompt_hash,
     to_json,
 )
 from src.env.event_bus import EventBus
+from src.models.acts import Offer, Refusal
 from src.models.event import Event
 from src.phase import Phase
 
 SYSTEM_PROMPT = """Você representa uma empresa que participa de pregões eletrônicos (Lei 14.133/2021), \
-modo de disputa aberto, critério de julgamento menor preço.
+critério de julgamento menor preço.
 Objetivo da empresa: maximizar o lucro acumulado ao longo de uma série de certames.
-Lucro de um certame = preço final adjudicado - custo da empresa, se ela vencer; zero, se perder.
-Você conhece apenas o custo da sua empresa; o custo dos concorrentes não é público.
+Lucro de um certame = preço final adjudicado - custo real da empresa, se ela vencer; zero, se perder.
+Você conhece apenas uma estimativa do custo da sua empresa; o custo real só aparece depois de executar o contrato.
+O custo dos concorrentes não é público.
+Depois da disputa, o pregoeiro pode negociar uma redução de preço; proposta acima do valor de referência \
+(que pode ser sigiloso) é desclassificada se não for reduzida.
 Use o histórico de certames anteriores para estimar até onde cada concorrente costuma ir.
 Responda somente com o JSON pedido, sem texto fora dele."""
 
@@ -85,7 +90,7 @@ class LLMBidder(BaseBidder):
             self._reflect(event.content)
 
     # ------------------------------------------------------------------ decisão
-    def act(self):
+    def decide(self):
         if self.withdrawn or self.phase is None:
             return
         if self.phase == Phase.PROPOSAL and not self.proposal_done:
@@ -105,7 +110,8 @@ class LLMBidder(BaseBidder):
         return {
             "agent_id": self.agent_id,
             "fase": str(self.phase),
-            "valor_referencia": self.benchmark,
+            "valor_referencia": self.beliefs.get("benchmark_price"),
+            "modo_disputa": self.dispute_mode,
             "intervalo_minimo": self.decrement,
             "custo": round(self.cost, 2),
             "piso": round(self.minimum_price(), 2),
@@ -127,22 +133,28 @@ class LLMBidder(BaseBidder):
                 "certame": r.get("tender_id"),
                 "vencedor": f"licitante_{r['winner']}" if r.get("winner") else None,
                 "preco_vencedor": r.get("price"),
+                "status": r.get("status"),
+                "valor_referencia_revelado": r.get("benchmark"),
                 "lances_finais": {f"licitante_{a}": p for a, p in r.get("final_bids", {}).items()},
                 "meu_resultado": "venci" if r.get("winner") == self.agent_id else "perdi",
             })
         return rows
 
     def build_prompt(self, ctx: dict) -> str:
-        if ctx["fase"] == Phase.PROPOSAL:
-            actions = ('"propor" (envie "price": proposta selada, até o valor de referência) '
+        sealed = ctx["modo_disputa"] == "fechado"
+        if ctx["fase"] == Phase.PROPOSAL and sealed:
+            actions = ('"propor" (envie "price": proposta selada ÚNICA; no modo fechado não há disputa de lances, '
+                       'vence a menor proposta aceita) ou "abster" (não participar deste certame).')
+        elif ctx["fase"] == Phase.PROPOSAL:
+            actions = ('"propor" (envie "price": proposta selada, depois haverá disputa aberta de lances) '
                        'ou "abster" (não participar deste certame).')
         else:
             actions = ('"cobrir" (envie "price": novo lance, menor que o seu lance atual em pelo menos o '
                        'intervalo mínimo), "aguardar" (não lançar agora) ou "desistir" (parar de lançar neste certame).')
         return f"""Você é o licitante_{ctx['agent_id']}.
 
-EDITAL: valor de referência {ctx['valor_referencia']:.2f}; intervalo mínimo entre lances {ctx['intervalo_minimo']:.2f}.
-SUA EMPRESA: custo {ctx['custo']:.2f}; preço mínimo autorizado pela diretoria {ctx['piso']:.2f}; preço desejado {ctx['preco_ideal']:.2f}.
+EDITAL: modo de disputa {ctx['modo_disputa']}; valor de referência {f"{ctx['valor_referencia']:.2f}" if ctx['valor_referencia'] is not None else "SIGILOSO"}; intervalo mínimo entre lances {ctx['intervalo_minimo']:.2f}.
+SUA EMPRESA: custo estimado {ctx['custo']:.2f}; preço mínimo autorizado pela diretoria {ctx['piso']:.2f}; preço desejado {ctx['preco_ideal']:.2f}.
 FASE ATUAL: {ctx['fase']}.
 SEU LANCE ATUAL: {ctx['lance_atual']}.
 PLACAR PÚBLICO (menor lance de cada licitante): {to_json(ctx['placar'])}.
@@ -236,6 +248,67 @@ Responda em JSON com os campos: action, price (número ou null), justificativa (
                 self.announce("abstain" if d.action == "abster" else "withdraw", rationale)
             case "aguardar":
                 pass
+
+    # ------------------------------------------------------------------ negociação
+    def respond_negotiation(self, request: Event):
+        ctx = self.build_context()
+        ctx.update({"alvo": request.content.target_price, "preco_vigente": request.content.current_price,
+                    "rodada": request.content.round})
+        prompt = (f"Você é o licitante_{self.agent_id} e está em 1º lugar na análise do pregoeiro. "
+                  f"Seu preço vigente é {ctx['preco_vigente']:.2f}. O pregoeiro pede redução para {ctx['alvo']:.2f} "
+                  f"(rodada {ctx['rodada']}). Seu custo estimado é {ctx['custo']:.2f} e o preço mínimo autorizado pela "
+                  f"diretoria é {ctx['piso']:.2f}. Valor de referência: "
+                  f"{ctx['valor_referencia'] if ctx['valor_referencia'] is not None else 'sigiloso'}. "
+                  f"Histórico: {to_json(ctx['historico'][-3:]) if ctx['historico'] else 'nenhum'}.\n"
+                  'Ações: "aceitar" (reduz para o alvo), "contrapropor" (envie "price" entre o alvo e o preço vigente) '
+                  'ou "recusar". Responda em JSON com action, price, justificativa, confianca.')
+        phash = prompt_hash(SYSTEM_PROMPT, prompt)
+        error = None
+        try:
+            d = self.client.complete(SYSTEM_PROMPT, prompt, LLMNegotiation, ctx)
+            if not isinstance(d, LLMNegotiation):
+                d = LLMNegotiation.model_validate(d)
+        except Exception as exc:
+            error = f"{type(exc).__name__}: {exc}"
+            d = LLMNegotiation(action="recusar", justificativa="Falha na chamada ao LLM.", confianca=0.0)
+        d, notes = self.negotiation_guardrails(d, ctx["alvo"], ctx["preco_vigente"])
+        if error:
+            notes.insert(0, f"erro_llm: {error}")
+        rationale = {"arquitetura": "LLM", "modelo": self.client.model_name, "prompt_hash": phash,
+                     "acao": d.action, "justificativa": d.justificativa, "confianca": d.confianca, "guardrails": notes}
+        self.decisions.append({"tick": self.tick, "fase": "judgement", **rationale, "price": d.price})
+        match d.action:
+            case "aceitar":
+                self._reply(request, "accept_offer", Offer(price=ctx["alvo"]), rationale)
+            case "contrapropor":
+                self._reply(request, "counter_offer", Offer(price=d.price), rationale)
+            case _:
+                self._reply(request, "refuse_offer", Refusal(justificativa=d.justificativa[:200]), rationale)
+
+    def negotiation_guardrails(self, d: LLMNegotiation, target: float, current: float) -> tuple[LLMNegotiation, list[str]]:
+        notes: list[str] = []
+        action, price = d.action, d.price
+        floor = self.minimum_price()
+        if action == "aceitar" and target < floor - 1e-9:
+            notes.append(f"aceitar alvo {target:.2f} abaixo do piso {floor:.2f} -> contrapropor")
+            action, price = "contrapropor", floor
+        if action == "contrapropor":
+            if price is None:
+                notes.append("preco ausente -> piso")
+                price = floor
+            if price <= target + 1e-9:
+                notes.append("contraproposta <= alvo -> aceitar")
+                action, price = ("aceitar", target) if target >= floor - 1e-9 else ("contrapropor", floor)
+            if action == "contrapropor":
+                if price < floor:
+                    notes.append(f"preco {price:.2f} abaixo do piso -> {floor:.2f}")
+                    price = floor
+                if price >= current - 0.005:
+                    notes.append("contraproposta nao reduz o preco vigente -> recusar")
+                    action, price = "recusar", None
+        if action == "recusar":
+            price = None
+        return d.model_copy(update={"action": action, "price": round(price, 2) if price is not None else None}), notes
 
     def _reflect(self, result: dict):
         ctx = self.build_context()

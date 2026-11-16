@@ -20,6 +20,17 @@ Aprendizado entre certames: o piso estimado de cada concorrente é atualizado co
 lances finais publicados no resultado (média móvel exponencial). Com essas crenças o
 agente decide, por exemplo, desistir cedo de uma disputa que acredita não poder vencer,
 ou abrir com proposta mais alta quando os concorrentes conhecidos têm piso alto.
+
+DSM3:
+- **Modo fechado**: plano ``proposta_selada`` — um único lance, logo abaixo do lance típico
+  do rival mais forte (crença), sem descer do próprio piso.
+- **Orçamento sigiloso**: crença sobre o valor de referência (média dos valores revelados
+  nos resultados), usada como teto da proposta e na negociação.
+- **Custo incerto**: crença sobre o viés do próprio estimador de custo (média móvel de
+  custo real / estimado nos contratos vencidos). Se a empresa subestima, o piso sobe
+  (correção da maldição do vencedor).
+- **Negociação** (objetivo ``!negociar``): planos ``aceitar_alvo``, ``contraproposta_teto``,
+  ``contraproposta_dividida`` e ``recusar``, com o mesmo esquema gatilho/contexto/corpo.
 """
 
 from dataclasses import dataclass, field
@@ -27,6 +38,7 @@ from typing import Callable
 
 from src.agents.base_bidder import BaseBidder
 from src.env.event_bus import EventBus
+from src.models.acts import Offer, Refusal
 from src.models.event import Event
 from src.phase import Phase
 
@@ -96,6 +108,13 @@ class Plan:
     body: Callable[["BDIBidder", Intention], None]
 
 
+@dataclass
+class NegotiationPlan:
+    name: str
+    context: Callable[["BDIBidder", Event], bool]
+    body: Callable[["BDIBidder", Intention, Event], None]
+
+
 class BDIBidder(BaseBidder):
     kind = "bdi"
 
@@ -119,6 +138,9 @@ class BDIBidder(BaseBidder):
         self.tick = 0
         self.plans: list[Plan] = self._plan_library()
         self.trace: list[dict] = []  # registro do raciocínio (útil para testes/relatório)
+        self.cost_bias = 0.0  # crença: custo real / estimado - 1 (média móvel)
+        self.benchmark_belief: float | None = None  # crença sobre o valor de referência sigiloso
+        self.negotiation_plans: list[Plan] = self._negotiation_library()
 
     # ================================================================== percepção
     def _reset_for_new_tender(self):
@@ -147,6 +169,10 @@ class BDIBidder(BaseBidder):
                     self._log("falha_plano", plano=self.intention.plan, motivo=event.content.get("reason"))
             case "tender_result":
                 result = event.content
+                if result.get("benchmark"):
+                    b = float(result["benchmark"])
+                    self.benchmark_belief = b if self.benchmark_belief is None else (
+                        (1 - self.learning_rate) * self.benchmark_belief + self.learning_rate * b)
                 for aid, final_bid in result.get("final_bids", {}).items():
                     if aid != self.agent_id:
                         self.competitor(aid).observe_result(final_bid, aid == result.get("winner"), self.learning_rate)
@@ -170,7 +196,7 @@ class BDIBidder(BaseBidder):
             it.failed_plans.clear()
 
     # ================================================================== ciclo BDI
-    def act(self):
+    def decide(self):
         options = self.generate_options()
         self.deliberate(options)
         if self.intention and self.intention.status == "ativa" and not self.awaiting_confirmation:
@@ -210,6 +236,84 @@ class BDIBidder(BaseBidder):
         self._log("sem_plano_aplicavel", objetivo=intention.goal)
         self.intention = None
 
+    # ================================================================== custo incerto e orçamento sigiloso
+    def on_execution(self, estimated: float, true_cost: float):
+        error = true_cost / estimated - 1
+        old = self.cost_bias
+        self.cost_bias = (1 - self.learning_rate) * self.cost_bias + self.learning_rate * error
+        self._log("revisao_vies_custo", estimado=round(estimated, 2), real=round(true_cost, 2),
+                  vies_antes=round(old, 4), vies_agora=round(self.cost_bias, 4))
+
+    def believed_benchmark(self) -> float:
+        return self.benchmark_belief if self.benchmark_belief is not None else float("inf")
+
+    def corrected_cost(self) -> float:
+        """Custo estimado corrigido pelo viés aprendido (só para cima: prudência)."""
+        return self.cost * (1 + max(0.0, self.cost_bias))
+
+    def minimum_price(self) -> float:
+        return self.corrected_cost() * (1 + self.minimum_margin)
+
+    def ideal_price(self) -> float:
+        return self.corrected_cost() * (1 + self.ideal_margin)
+
+    # ================================================================== negociação (!negociar)
+    def respond_negotiation(self, request: Event):
+        it = Intention(goal="!negociar", basis=request.content.current_price, created_tick=self.tick)
+        self._log("nova_intencao", objetivo="!negociar", alvo=request.content.target_price)
+        for plan in self.negotiation_plans:
+            if plan.context(self, request):
+                it.plan = plan.name
+                plan.body(self, it, request)
+                return
+        self._reply(request, "refuse_offer", Refusal(justificativa="sem plano aplicável"), "sem plano aplicável")
+
+    def _negotiation_library(self) -> list:
+        return [
+            NegotiationPlan("aceitar_alvo",
+                            lambda a, r: r.content.target_price >= a.minimum_price() - 1e-9,
+                            BDIBidder._neg_accept),
+            # orçamento sigiloso: preço vigente acima do teto que acredito existir, e o teto cobre meu piso
+            NegotiationPlan("contraproposta_teto",
+                            lambda a, r: (not a.benchmark_is_public) and a.benchmark_belief is not None
+                            and r.content.current_price > a.benchmark_belief >= a.minimum_price()
+                            and a.benchmark_belief < r.content.current_price - 0.005,
+                            BDIBidder._neg_counter_ceiling),
+            NegotiationPlan("contraproposta_dividida",
+                            lambda a, r: a.minimum_price() < r.content.current_price - 0.005,
+                            BDIBidder._neg_counter_split),
+            NegotiationPlan("recusar", lambda a, r: True, BDIBidder._neg_refuse),
+        ]
+
+    def _neg_rationale(self, it, plan, request, justification):
+        r = self._rationale(it, plan, justification)
+        r["crencas_usadas"].update({"alvo": request.content.target_price, "preco_vigente": request.content.current_price,
+                                    "teto_acreditado": self.benchmark_belief, "rodada": request.content.round})
+        return r
+
+    def _neg_accept(self, it, request):
+        t = request.content.target_price
+        self._reply(request, "accept_offer", Offer(price=t),
+                    self._neg_rationale(it, "aceitar_alvo", request, f"Alvo {t:.2f} cobre meu piso {self.minimum_price():.2f}."))
+
+    def _neg_counter_ceiling(self, it, request):
+        price = round(max(self.minimum_price(), self.benchmark_belief - 0.01), 2)
+        self._reply(request, "counter_offer", Offer(price=price), self._neg_rationale(
+            it, "contraproposta_teto", request,
+            f"Acredito que o valor de referência seja ~{self.benchmark_belief:.2f}; fico logo abaixo para não ser desclassificado."))
+
+    def _neg_counter_split(self, it, request):
+        t, cur = request.content.target_price, request.content.current_price
+        price = round(max(self.minimum_price(), (t + cur) / 2), 2)
+        if price >= cur - 0.005:
+            price = round(self.minimum_price(), 2)
+        self._reply(request, "counter_offer", Offer(price=price), self._neg_rationale(
+            it, "contraproposta_dividida", request, f"Divide a diferença entre {cur:.2f} e o alvo {t:.2f}, sem descer do piso."))
+
+    def _neg_refuse(self, it, request):
+        self._reply(request, "refuse_offer", Refusal(justificativa="Preço vigente já está no piso."),
+                    self._neg_rationale(it, "recusar", request, "Não há preço possível entre o alvo e o piso."))
+
     # ================================================================== crenças derivadas
     def rival_floor(self, confident_only: bool = True) -> tuple[int, float] | None:
         """Menor piso estimado entre os concorrentes do placar atual (ou todos conhecidos)."""
@@ -235,6 +339,9 @@ class BDIBidder(BaseBidder):
             "preco_lider": lead[1] if lead else None,
             "rival_mais_forte": rf[0] if rf else None,
             "piso_estimado_rival": round(rf[1], 2) if rf else None,
+            "modo_disputa": self.dispute_mode,
+            "vies_custo": round(self.cost_bias, 4),
+            "teto_acreditado": round(self.benchmark_belief, 2) if self.benchmark_belief else None,
         }
 
     def _rationale(self, intention: Intention, plan: str, justification: str) -> dict:
@@ -256,6 +363,10 @@ class BDIBidder(BaseBidder):
             Plan("abster", "!participar",
                  context=lambda a: a.minimum_price() > a.benchmark,
                  body=BDIBidder._plan_abstain),
+            Plan("proposta_selada", "!participar",
+                 # modo fechado: um único lance, contra a crença sobre o lance típico do rival
+                 context=lambda a: a.dispute_mode == "fechado" and a.rival_floor() is not None,
+                 body=BDIBidder._plan_sealed_proposal),
             Plan("proposta_informada", "!participar",
                  context=lambda a: a.rival_floor() is not None,
                  body=BDIBidder._plan_informed_proposal),
@@ -293,6 +404,15 @@ class BDIBidder(BaseBidder):
         self.submit_bid(price, "initial_proposal", self._rationale(
             it, "proposta_informada",
             f"Rival mais forte ({rid}) tem piso estimado {floor:.2f}; proposta ajustada a essa crença."))
+        it.status = "concluida"
+
+    def _plan_sealed_proposal(self, it: Intention):
+        rid, typical = self.rival_floor()
+        ceiling = min(self.benchmark, self.ideal_price())
+        price = max(self.minimum_price(), min(ceiling, typical - self.decrement))
+        self.submit_bid(price, "initial_proposal", self._rationale(
+            it, "proposta_selada",
+            f"Modo fechado: rival mais forte ({rid}) costuma ofertar ~{typical:.2f}; lance único logo abaixo, sem descer do piso."))
         it.status = "concluida"
 
     def _plan_default_proposal(self, it: Intention):

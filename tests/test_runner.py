@@ -10,18 +10,19 @@ def test_demo_series_runs_end_to_end(tmp_path):
     results = runner.run()
 
     assert len(results) == 5
-    floors = {a.agent_id: a.minimum_price() for a in agents}
-    for r in results:
-        assert r["status"] == "adjudicado"
-        assert r["winner"] in floors
-        assert r["price"] >= floors[r["winner"]] - 1e-6  # ninguém vence abaixo do próprio piso
+    ids = {a.agent_id for a in agents}
+    for r, nat in zip(results, runner.logs):
+        assert r["status"] == "adjudicado" and r["audited"]
+        assert r["winner"] in ids
+        floor = nat.estimated_costs[r["winner"]] * 1.05
+        assert r["price"] >= floor - 0.01  # ninguém vence abaixo do próprio piso (custo estimado no certame)
         assert 0 <= r["desagio_pct"] <= 100
 
     rows = [json.loads(line) for line in log.read_text().splitlines()]
     assert len(rows) == len(runner.event_bus.history)
     assert {r["tender_id"] for r in rows} == {1, 2, 3, 4, 5}
     phases = [r["content"] for r in rows if r["topic"] == "phase_change" and r["tender_id"] == 1]
-    assert phases == [Phase.PROPOSAL, Phase.DISPUTE, Phase.JUDGEMENT, Phase.CLOSED]
+    assert phases == [Phase.PROPOSAL, Phase.DISPUTE, Phase.JUDGEMENT, Phase.CONTROL, Phase.CLOSED]
     # Só o ambiente (agent_id 0) muda de fase
     assert all(r["agent_id"] == 0 for r in rows if r["topic"] == "phase_change")
 

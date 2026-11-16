@@ -29,8 +29,17 @@ class LLMDecision(BaseModel):
     """Saída estruturada exigida do LLM a cada decisão."""
 
     action: Literal["propor", "cobrir", "aguardar", "desistir", "abster"]
-    price: float | None = Field(default=None, description="Valor do lance, se action for propor ou cobrir")
+    price: float | None = Field(default=None, allow_inf_nan=False, description="Valor do lance, se action for propor ou cobrir")
     justificativa: str = Field(default="", description="Explicação curta da decisão")
+    confianca: float = Field(default=0.5, ge=0.0, le=1.0)
+
+
+class LLMNegotiation(BaseModel):
+    """Resposta estruturada a um pedido de negociação do Pregoeiro."""
+
+    action: Literal["aceitar", "contrapropor", "recusar"]
+    price: float | None = Field(default=None, allow_inf_nan=False, description="Preço da contraproposta")
+    justificativa: str = ""
     confianca: float = Field(default=0.5, ge=0.0, le=1.0)
 
 
@@ -120,11 +129,22 @@ class MockLLMClient:
             licao = "Mantive a estratégia; venci." if won else "Perdi; observar o piso dos concorrentes antes de cobrir."
             return LLMReflection(licao=licao)  # type: ignore[return-value]
 
+        if schema is LLMNegotiation:
+            target, current, floor = context["alvo"], context["preco_vigente"], context["piso"]
+            if target >= floor:
+                return LLMNegotiation(action="aceitar", price=target, justificativa="O alvo ainda cobre meu piso.", confianca=0.8)  # type: ignore[return-value]
+            if floor < current:
+                price = max(floor, (target + current) / 2 * self.rng.uniform(0.98, 1.02))
+                return LLMNegotiation(action="contrapropor", price=round(price, 2), justificativa="Reduzo até onde a margem permite.", confianca=0.6)  # type: ignore[return-value]
+            return LLMNegotiation(action="recusar", justificativa="Não há margem para reduzir.", confianca=0.7)  # type: ignore[return-value]
+
         floor, dec = context["piso"], context["intervalo_minimo"]
+        ref = context["valor_referencia"] if context["valor_referencia"] is not None else float("inf")
         if context["fase"] == "proposal":
-            if floor > context["valor_referencia"]:
+            if floor > ref:
                 return LLMDecision(action="abster", justificativa="Piso acima do valor de referência.")  # type: ignore[return-value]
-            price = min(context["valor_referencia"], context["preco_ideal"] * self.rng.uniform(0.95, 1.05))
+            factor = self.rng.uniform(0.90, 1.0) if context.get("modo_disputa") == "fechado" else self.rng.uniform(0.95, 1.05)
+            price = max(floor, min(ref, context["preco_ideal"] * factor))
             return LLMDecision(action="propor", price=round(price, 2), justificativa="Proposta próxima da margem ideal.", confianca=0.6)  # type: ignore[return-value]
 
         leader_price = context.get("preco_lider")

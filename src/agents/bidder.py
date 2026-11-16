@@ -7,8 +7,9 @@ class Bidder(BaseBidder):
     """Licitante reativo (linha de base).
 
     Regra condição-ação: propõe custo * (1 + margem ideal) e, na disputa, cobre o líder
-    pelo intervalo mínimo enquanto o preço ficar acima do próprio piso. Não guarda
-    modelo dos concorrentes nem aprende entre certames.
+    pelo intervalo mínimo enquanto o preço ficar acima do próprio piso. No modo fechado a
+    proposta selada é o lance final. No julgamento usa as respostas padrão do
+    ``BaseBidder``. Não guarda modelo dos concorrentes nem aprende entre certames.
     """
 
     kind = "reativo"
@@ -23,11 +24,13 @@ class Bidder(BaseBidder):
                 if lead and lead[0] != self.agent_id and self.phase == Phase.DISPUTE:
                     if lead[1] > self.minimum_price() and "lower_bid" not in self.goals:
                         self.goals.append("lower_bid")
+                    elif lead[1] <= self.minimum_price() and not self.beliefs.get("withdrawn"):
+                        self.goals.append("withdraw")
             case "bid_rejected":
                 pass
 
-    def act(self):
-        """Decide on actions based on current beliefs and goals."""
+    def decide(self):
+        """Regra condição-ação sobre os objetivos gerados pela percepção."""
         for goal in list(self.goals):
             match goal:
                 case "submit_initial_proposal":
@@ -36,6 +39,9 @@ class Bidder(BaseBidder):
                     new_bid = self.lower_bid(self.decrement)
                     if new_bid is not None:
                         self.submit_bid(new_bid, "lower_bid", f"Cobre o líder pelo intervalo mínimo ({self.decrement}).")
+                case "withdraw":
+                    self.beliefs["withdrawn"] = True
+                    self.announce("withdraw", f"Líder abaixo do meu piso ({self.minimum_price():.2f}); paro de cobrir.")
             self.goals.remove(goal)
 
     def make_initial_proposal(self, benchmark_price):
