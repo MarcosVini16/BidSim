@@ -92,11 +92,13 @@ def test_planted_collusion_detected_and_legitimate_rotation_not():
     assert flagged(r1) and not flagged(r2)
 
 
-@pytest.mark.parametrize("seed", range(10))
-@pytest.mark.parametrize("mode,confidential", [("aberto", False), ("fechado", True)])
-def test_invariants_hold_across_seeds(seed, mode, confidential):
-    market = MarketConfig(cost_model="uniforme", estimate_noise=0.05, doc_failure_prob=0.1)
-    runner, _ = scenarios.default(n=6, seed=seed, mode=mode, confidential=confidential, market=market)
+@pytest.mark.parametrize("seed", range(8))
+@pytest.mark.parametrize("mode,confidential,anonymous,channel", [
+    ("aberto", False, False, False), ("aberto_fechado", True, True, True), ("fechado", True, False, False)])
+def test_invariants_hold_across_seeds(seed, mode, confidential, anonymous, channel):
+    market = MarketConfig(cost_model="uniforme", estimate_noise=0.05, doc_failure_prob=0.15)
+    runner, _ = scenarios.default(n=6, seed=seed, mode=mode, confidential=confidential, anonymous=anonymous,
+                                  channel=channel, market=market)
     runner.run()
     check_season(runner)
     assert not runner.failures

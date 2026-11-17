@@ -90,3 +90,30 @@ def test_killed_then_revived_pregoeiro_resumes():
     runner.revive(scenarios.PREGOEIRO_ID)
     r = runner.run_tender(2)
     assert runner.results[0]["status"] == "adjudicado_com_vicio" and r["status"] == "adjudicado"
+
+
+def test_pregoeiro_killed_during_appeal_flags_missing_decision():
+    from src.runner import MarketConfig
+    market = MarketConfig(doc_failure_prob=0.6, doc_sanable_share=1.0)
+    ref, _ = scenarios.default(n=8, seed=4, market=market)
+    target = next(r["tender_id"] for r in ref.run() if r["appeals"])  # primeiro certame com recurso
+    runner, _ = scenarios.default(n=8, seed=4, market=market)
+    for t in range(1, target):
+        runner.run_tender(t)
+    runner.kill(scenarios.PREGOEIRO_ID, at_phase=Phase.APPEAL)
+    r = runner.run_tender(target)
+    check_season(runner)
+    assert "decisao_recurso" in r["atos_nao_praticados"] and r["status"] == "adjudicado_com_vicio"
+    assert any(a["tipo"] == "decisao_recurso_ausente" for a in r["alerts"])
+
+
+def test_llm_budget_exhaustion_degrades_to_safe_actions():
+    from src.agents.llm_client import BudgetExceeded, MeteredLLMClient, MockLLMClient
+    client = MeteredLLMClient(MockLLMClient(seed=1), max_calls=3)
+    spec = [(Bidder, 800.0), (Bidder, 820.0),
+            lambda i, bus: LLMBidder(i, 700.0, 0.25, 0.05, bus, client=client)]
+    runner, agents = scenarios.custom(spec, 3)
+    runner.run()
+    check_season(runner)
+    assert client.usage["calls"] == 3 and client.usage["refused"] > 0
+    assert any(BudgetExceeded.__name__ in n for d in agents[2].decisions for n in d["guardrails"])

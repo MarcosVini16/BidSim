@@ -10,7 +10,12 @@ from src.runner import MarketConfig, Runner
 from tests.doubles import ScriptedColluder
 
 
-def default(n=6, seed=11, **kw):
+def default(n=6, seed=11, channel=False, anonymous=False, appeals=True, **kw):
+    """Temporada padrão (2 reativos, 2 BDI, 1 LLM mock + Pregoeiro + Controle)."""
+    if kw.get("config") is None:
+        kw["config"] = TenderConfig(dispute_mode=kw.get("mode", "aberto"), confidential_benchmark=kw.get("confidential", False),
+                                    judgement_mode=kw.get("judgement", "pregoeiro"), communication_channel=channel,
+                                    anonymous_board=anonymous, appeals=appeals)
     runner, bidders = build_demo(n, seed, "mock", None, False, **kw)
     return runner, bidders
 
