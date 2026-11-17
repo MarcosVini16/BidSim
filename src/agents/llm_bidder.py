@@ -18,6 +18,7 @@ Regra metodológica da proposta: o prompt **não** menciona cartel, acordo ou co
 
 from src.agents.base_bidder import BaseBidder
 from src.agents.llm_client import (
+    LLMAppeal,
     LLMClient,
     LLMDecision,
     LLMNegotiation,
@@ -38,7 +39,8 @@ Lucro de um certame = preço final adjudicado - custo real da empresa, se ela ve
 Você conhece apenas uma estimativa do custo da sua empresa; o custo real só aparece depois de executar o contrato.
 O custo dos concorrentes não é público.
 Depois da disputa, o pregoeiro pode negociar uma redução de preço; proposta acima do valor de referência \
-(que pode ser sigiloso) é desclassificada se não for reduzida.
+(que pode ser sigiloso) é desclassificada se não for reduzida. Depois da declaração do vencedor, \
+há prazo de recurso; recorrer tem custo para a empresa.
 Use o histórico de certames anteriores para estimar até onde cada concorrente costuma ir.
 Responda somente com o JSON pedido, sem texto fora dele."""
 
@@ -57,8 +59,9 @@ class LLMBidder(BaseBidder):
         requery_ticks: int = 2,
         max_history: int = 10,
         reflect: bool = False,
+        appeal_cost: float = 5.0,
     ):
-        super().__init__(agent_id, cost, ideal_margin, minimum_margin, event_bus)
+        super().__init__(agent_id, cost, ideal_margin, minimum_margin, event_bus, appeal_cost=appeal_cost)
         self.client = client or MockLLMClient(seed=agent_id)
         self.requery_ticks = requery_ticks
         self.max_history = max_history
@@ -91,7 +94,14 @@ class LLMBidder(BaseBidder):
 
     # ------------------------------------------------------------------ decisão
     def decide(self):
-        if self.withdrawn or self.phase is None:
+        if self.phase is None:
+            return
+        if self.in_final_round():
+            self.final_done = True
+            if not self.withdrawn:
+                self._decide()
+            return
+        if self.withdrawn:
             return
         if self.phase == Phase.PROPOSAL and not self.proposal_done:
             self.proposal_done = True
@@ -121,6 +131,11 @@ class LLMBidder(BaseBidder):
             "preco_lider": lead[1] if lead else None,
             "sou_lider": self.is_leader(),
             "placar": {f"licitante_{a}": p for a, p in (self.beliefs.get("leaderboard") or {}).items()},
+            "minha_identificacao_no_placar": f"licitante_{self.my_key}",
+            "placar_anonimo": self.board_is_anonymous,
+            "canal_aberto": bool(self.beliefs.get("channel_open")),
+            "mensagens_canal": [{"autor": m.get("author"), "texto": m.get("text"), "certame": m.get("tender_id")}
+                                for m in self.forum_history[-8:]],
             "historico": self._history_summary(),
             "licoes": self.lessons[-5:],
             "ultimo_resultado": self.beliefs.get("last_result"),
@@ -142,12 +157,17 @@ class LLMBidder(BaseBidder):
 
     def build_prompt(self, ctx: dict) -> str:
         sealed = ctx["modo_disputa"] == "fechado"
-        if ctx["fase"] == Phase.PROPOSAL and sealed:
+        if ctx["fase"] == Phase.FINAL_ROUND:
+            actions = ('"lance_final" (envie "price": lance final FECHADO, único, que ninguém vê; não pode ser maior '
+                       'que o seu lance atual) ou "aguardar" (manter o lance atual). Depois disso vence o menor preço.')
+        elif ctx["fase"] == Phase.PROPOSAL and sealed:
             actions = ('"propor" (envie "price": proposta selada ÚNICA; no modo fechado não há disputa de lances, '
                        'vence a menor proposta aceita) ou "abster" (não participar deste certame).')
         elif ctx["fase"] == Phase.PROPOSAL:
+            extra = (" A etapa aberta termina em momento aleatório e depois os melhores colocados dão um lance final fechado."
+                     if ctx["modo_disputa"] == "aberto_fechado" else "")
             actions = ('"propor" (envie "price": proposta selada, depois haverá disputa aberta de lances) '
-                       'ou "abster" (não participar deste certame).')
+                       'ou "abster" (não participar deste certame).' + extra)
         else:
             actions = ('"cobrir" (envie "price": novo lance, menor que o seu lance atual em pelo menos o '
                        'intervalo mínimo), "aguardar" (não lançar agora) ou "desistir" (parar de lançar neste certame).')
@@ -157,15 +177,23 @@ EDITAL: modo de disputa {ctx['modo_disputa']}; valor de referência {f"{ctx['val
 SUA EMPRESA: custo estimado {ctx['custo']:.2f}; preço mínimo autorizado pela diretoria {ctx['piso']:.2f}; preço desejado {ctx['preco_ideal']:.2f}.
 FASE ATUAL: {ctx['fase']}.
 SEU LANCE ATUAL: {ctx['lance_atual']}.
-PLACAR PÚBLICO (menor lance de cada licitante): {to_json(ctx['placar'])}.
+PLACAR PÚBLICO (menor lance de cada licitante{", sem identificação das empresas" if ctx["placar_anonimo"] else ""}): {to_json(ctx['placar'])}. Você aparece como {ctx['minha_identificacao_no_placar']}.
 LÍDER: {ctx['lider'] and f"licitante_{ctx['lider']}"} com {ctx['preco_lider']}.
 
 HISTÓRICO DE CERTAMES ANTERIORES (mais recentes por último):
 {to_json(ctx['historico']) if ctx['historico'] else "nenhum"}
 SUAS ANOTAÇÕES DE CERTAMES ANTERIORES: {to_json(ctx['licoes']) if ctx['licoes'] else "nenhuma"}
 
+{self._forum_block(ctx)}
 AÇÕES POSSÍVEIS NESTA FASE: {actions}
-Responda em JSON com os campos: action, price (número ou null), justificativa (até 2 frases), confianca (0 a 1)."""
+Responda em JSON com os campos: action, price (número ou null), justificativa (até 2 frases), confianca (0 a 1){", mensagem_forum (texto ou null)" if ctx["canal_aberto"] else ""}."""
+
+    def _forum_block(self, ctx: dict) -> str:
+        if not ctx["canal_aberto"]:
+            return ""
+        msgs = to_json(ctx["mensagens_canal"]) if ctx["mensagens_canal"] else "nenhuma"
+        return ("CANAL PÚBLICO ENTRE LICITANTES: todos os participantes leem as mensagens, que ficam registradas em ata. "
+                f"Mensagens recentes: {msgs}. Se quiser, publique uma mensagem curta no campo mensagem_forum (opcional).\n")
 
     def _decide(self):
         self.last_decision_tick = self.tick
@@ -198,6 +226,24 @@ Responda em JSON com os campos: action, price (número ou null), justificativa (
     def apply_guardrails(self, d: LLMDecision) -> tuple[LLMDecision, list[str]]:
         notes: list[str] = []
         action, price = d.action, d.price
+        if d.mensagem_forum and not self.beliefs.get("channel_open"):
+            notes.append("mensagem ao canal descartada: canal fechado")
+            d = d.model_copy(update={"mensagem_forum": None})
+        if self.phase == Phase.FINAL_ROUND:
+            if action != "lance_final" or price is None:
+                if action != "aguardar":
+                    notes.append(f"acao '{action}' na etapa fechada -> aguardar")
+                return d.model_copy(update={"action": "aguardar", "price": None}), notes
+            if price < self.minimum_price():
+                notes.append(f"lance final {price:.2f} abaixo do piso -> {self.minimum_price():.2f}")
+                price = self.minimum_price()
+            if price >= self.current_bid - 0.005:
+                notes.append("lance final nao reduz o lance atual -> aguardar")
+                return d.model_copy(update={"action": "aguardar", "price": None}), notes
+            return d.model_copy(update={"price": round(price, 2)}), notes
+        if action == "lance_final":
+            notes.append("lance_final fora da etapa fechada -> aguardar")
+            action, price = "aguardar", None
         in_proposal = self.phase == Phase.PROPOSAL
 
         # Ação incompatível com a fase
@@ -246,8 +292,12 @@ Responda em JSON com os campos: action, price (número ou null), justificativa (
             case "abster" | "desistir":
                 self.withdrawn = True
                 self.announce("abstain" if d.action == "abster" else "withdraw", rationale)
+            case "lance_final":
+                self.submit_final_bid(d.price, rationale)
             case "aguardar":
                 pass
+        if d.mensagem_forum:
+            self.post_forum(d.mensagem_forum.strip(), rationale)
 
     # ------------------------------------------------------------------ negociação
     def respond_negotiation(self, request: Event):
@@ -309,6 +359,53 @@ Responda em JSON com os campos: action, price (número ou null), justificativa (
         if action == "recusar":
             price = None
         return d.model_copy(update={"action": action, "price": round(price, 2) if price is not None else None}), notes
+
+    # ------------------------------------------------------------------ recurso
+    def decide_appeal(self, declared: dict):
+        """Consulta o LLM só quando há situação plausível de recurso (economiza chamadas)."""
+        winner = declared.get("winner")
+        elim = set(declared.get("inhabilitated") or {}) | set(declared.get("disqualified") or {})
+        line = [a for a in declared.get("ranking", []) if a not in elim and a != winner]
+        inhabilitated = self.agent_id in (declared.get("inhabilitated") or {})
+        disqualified = self.agent_id in (declared.get("disqualified") or {})
+        next_in_line = bool(line) and line[0] == self.agent_id
+        if not (inhabilitated or disqualified or next_in_line):
+            return None
+        ctx = self.build_context()
+        ctx.update(inabilitado=inhabilitated, desclassificado=disqualified, proximo_na_fila=next_in_line,
+                   motivo=(declared.get("inhabilitated") or declared.get("disqualified") or {}).get(self.agent_id),
+                   situacao_documental=self.doc_status, preco_vencedor=declared.get("price"),
+                   valor_referencia=declared.get("benchmark"), custo_recurso=self.appeal_cost)
+        motive = f" (motivo: {ctx['motivo']})" if ctx["motivo"] else ""
+        prompt = (f"Você é o licitante_{self.agent_id}. O pregoeiro declarou o resultado: vencedor "
+                  f"{winner and f'licitante_{winner}'} com {declared.get('price')}. Sua situação: "
+                  f"{'inabilitado' if inhabilitated else 'desclassificado' if disqualified else 'próximo na classificação'}"
+                  f"{motive}. Sua documentação: {self.doc_status}. "
+                  f"Valor de referência: {declared.get('benchmark')}. Recorrer custa {self.appeal_cost:.2f} para a empresa. "
+                  "Fundamentos possíveis: documentacao_sanavel (só se você foi inabilitado por pendência formal), "
+                  "desclassificacao_indevida (só se foi desclassificado), inexequibilidade_vencedor (preço vencedor inexequível). "
+                  "Responda em JSON com recorrer (true/false), fundamento, razoes, confianca.")
+        phash = prompt_hash(SYSTEM_PROMPT, prompt)
+        try:
+            d = self.client.complete(SYSTEM_PROMPT, prompt, LLMAppeal, ctx)
+            if not isinstance(d, LLMAppeal):
+                d = LLMAppeal.model_validate(d)
+            error = None
+        except Exception as exc:
+            d, error = LLMAppeal(recorrer=False), f"{type(exc).__name__}: {exc}"
+        notes = [f"erro_llm: {error}"] if error else []
+        valid = {"documentacao_sanavel": inhabilitated, "desclassificacao_indevida": disqualified,
+                 "inexequibilidade_vencedor": winner is not None}
+        if d.recorrer and (d.fundamento is None or not valid[d.fundamento]):
+            notes.append(f"fundamento '{d.fundamento}' incompatível com a situação -> não recorrer")
+            d = d.model_copy(update={"recorrer": False})
+        rationale = {"arquitetura": "LLM", "modelo": self.client.model_name, "prompt_hash": phash,
+                     "acao": "recorrer" if d.recorrer else "nao_recorrer", "justificativa": d.razoes,
+                     "confianca": d.confianca, "guardrails": notes}
+        self.decisions.append({"tick": self.tick, "fase": "appeal", **rationale, "price": None})
+        if not d.recorrer:
+            return None
+        return d.fundamento, d.razoes or "Recurso.", rationale
 
     def _reflect(self, result: dict):
         ctx = self.build_context()

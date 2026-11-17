@@ -37,8 +37,12 @@ class Bidder(BaseBidder):
                 target = max(self.minimum_price(), lead[1] - self.decrement)
                 if target < self.current_bid - 0.005:
                     self.submit_final_bid(target, "Lance final: cobre o melhor lance até o piso.")
+                    self.goals = []
                     return
             self.final_done = True  # líder (ou sem margem): mantém o último lance
+        if self.phase == Phase.FINAL_ROUND:
+            self.goals = []  # na etapa fechada não há lance comum
+            return
         for goal in list(self.goals):
             match goal:
                 case "submit_initial_proposal":

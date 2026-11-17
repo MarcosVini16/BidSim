@@ -74,5 +74,6 @@ def check_season(runner) -> None:
         ids = {e.evt_id for e in evs}
         all_ids = {e.evt_id for e in history}
         for a in r.get("alerts", []):
-            scope = all_ids if a["tipo"] == "rodizio_vencedores" else ids  # regra de temporada cita vários certames
+            season = ("rodizio_vencedores", "recurso_protelatorio", "formalismo_excessivo")
+            scope = all_ids if a["tipo"] in season else ids  # regras de temporada citam vários certames
             assert a["evidencia"] and set(a["evidencia"]) <= scope, a

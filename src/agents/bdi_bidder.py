@@ -154,8 +154,10 @@ class BDIBidder(BaseBidder):
         event_bus: EventBus,
         learning_rate: float = 0.5,
         min_observations: int = 2,
+        caution: float = 1.0,
+        appeal_cost: float = 5.0,
     ):
-        super().__init__(agent_id, cost, ideal_margin, minimum_margin, event_bus)
+        super().__init__(agent_id, cost, ideal_margin, minimum_margin, event_bus, appeal_cost=appeal_cost)
         self.learning_rate = learning_rate
         self.min_observations = min_observations
         self.competitors: dict[int, CompetitorModel] = {}
@@ -168,7 +170,7 @@ class BDIBidder(BaseBidder):
         self.cost_bias = 0.0  # crença: custo real / estimado - 1 (média móvel)
         self.benchmark_belief: float | None = None  # crença sobre o valor de referência sigiloso
         self.negotiation_plans: list[Plan] = self._negotiation_library()
-        self.caution = 1.0  # quantos desvios-padrão de folga antes de desistir por crença
+        self.caution = caution  # quantos desvios-padrão de folga antes de desistir por crença
         # crença sobre a chance de provimento de cada fundamento de recurso (média móvel)
         self.appeal_success = {"documentacao_sanavel": 0.6, "desclassificacao_indevida": 0.3,
                                "inexequibilidade_vencedor": 0.3}

@@ -100,6 +100,7 @@ class Pregoeiro(Agent):
         self.decisions: dict[int, tuple[str, str, float | None]] = {}  # licitante -> (ato, motivo, custo declarado)
         self.declared: dict | None = None
         self.appeals: dict[str, dict] = {}  # cid -> crenças sobre o recurso
+        self.sanados: set[int] = set()  # recurso provido por pendência sanável: saneamento admitido
         self.intention: PIntention | None = None
         self.conv_id: str | None = None
         self.deadline = 0
@@ -250,8 +251,8 @@ class Pregoeiro(Agent):
             PPlan("convocar_habilitacao", J, step("habilitar"), Pregoeiro._p_call),
             PPlan("habilitar", J, lambda a: step("documentos_recebidos")(a) and a.docs[a.candidate].complete,
                   Pregoeiro._p_habilitate),
-            PPlan("sanear_e_habilitar", J, lambda a: step("documentos_recebidos")(a) and a.sanear
-                  and a.docs[a.candidate].sanavel, Pregoeiro._p_sanear),
+            PPlan("sanear_e_habilitar", J, lambda a: step("documentos_recebidos")(a)
+                  and (a.sanear or a.candidate in a.sanados) and a.docs[a.candidate].sanavel, Pregoeiro._p_sanear),
             PPlan("inabilitar", J, step("documentos_recebidos"), Pregoeiro._p_inhabilitate),
             # ---- recurso
             PPlan("prover_documentacao_sanavel", R, lambda a: a._ground() == "documentacao_sanavel"
@@ -381,6 +382,8 @@ class Pregoeiro(Agent):
         self.intention = None
 
     def _p_grant_reinstate(self):
+        if self._ground() == "documentacao_sanavel":
+            self.sanados.add(self._appellant())
         self._appeal_decision("appeal_granted", "reintegrar_recorrente",
                               "Pendência formal sanável: inabilitação revista (art. 64)."
                               if self._ground() == "documentacao_sanavel" else "Desclassificação revista.")

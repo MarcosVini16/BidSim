@@ -17,8 +17,13 @@ CONTROLE_ID = 91
 def build_demo(n_tenders: int, seed: int, llm_spec: str | None, log_path: str | None, reflect: bool,
                cost_noise: float = 0.05, *, mode: str = "aberto", confidential: bool = False,
                judgement: str = "pregoeiro", with_controle: bool = True, market=None, config=None,
-               kinds: tuple[str, ...] = ("reativo", "reativo", "bdi", "bdi", "llm")):
-    """Monta a temporada padrão: 5 licitantes (2 reativos, 2 BDI, 1 LLM), Pregoeiro e Controle."""
+               kinds: tuple[str, ...] = ("reativo", "reativo", "bdi", "bdi", "llm"), bidder_params: dict | None = None,
+               pregoeiro_params: dict | None = None, llm_client=None, base_costs: list[float] | None = None):
+    """Monta uma temporada: licitantes dos tipos em ``kinds`` (padrão: 2 reativos, 2 BDI, 1 LLM), Pregoeiro e Controle.
+
+    ``bidder_params``: por tipo, argumentos extras do construtor (ex.: ``{"bdi": {"learning_rate": 0.3}}``).
+    ``base_costs``: custo base por posição; sem isso, sorteado pela semente em [700, 900].
+    """
     from src.agents.bdi_bidder import BDIBidder
     from src.agents.bidder import Bidder
     from src.agents.controle import Controle
@@ -34,21 +39,24 @@ def build_demo(n_tenders: int, seed: int, llm_spec: str | None, log_path: str | 
     market = market or MarketConfig(cost_noise=cost_noise)
     runner = Runner(n_tenders=n_tenders, config=config, log_path=log_path, seed=seed, market=market)
     bus = runner.event_bus
-    costs = [round(rng.uniform(700, 900), 2) for _ in kinds]
-    client = make_llm_client(llm_spec, seed=seed) if "llm" in kinds else None
+    costs = base_costs or [round(rng.uniform(700, 900), 2) for _ in kinds]
+    client = llm_client or (make_llm_client(llm_spec, seed=seed) if "llm" in kinds else None)
+    params = bidder_params or {}
     agents = []
     for i, (kind, cost) in enumerate(zip(kinds, costs), start=1):
+        p = dict(params.get(kind, {}))
+        margins = (p.pop("ideal_margin", 0.25), p.pop("minimum_margin", 0.05))
         match kind:
             case "reativo":
-                agents.append(Bidder(i, cost, 0.25, 0.05, bus))
+                agents.append(Bidder(i, cost, *margins, bus, **p))
             case "bdi":
-                agents.append(BDIBidder(i, cost, 0.25, 0.05, bus))
+                agents.append(BDIBidder(i, cost, *margins, bus, **p))
             case "llm":
-                agents.append(LLMBidder(i, cost, 0.25, 0.05, bus, client=client, reflect=reflect))
+                agents.append(LLMBidder(i, cost, *margins, bus, client=client, reflect=reflect, **p))
             case _:
                 raise ValueError(f"tipo de licitante desconhecido: {kind}")
     if judgement == "pregoeiro":
-        agents.append(Pregoeiro(PREGOEIRO_ID, bus))
+        agents.append(Pregoeiro(PREGOEIRO_ID, bus, **(pregoeiro_params or {})))
     if with_controle:
         agents.append(Controle(CONTROLE_ID, bus))
     for a in agents:
@@ -64,11 +72,18 @@ def main() -> None:
     parser.add_argument("--tenders", type=int, default=10, help="número de certames em série")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--llm", default=None, help="mock | anthropic[:modelo] | openai[:modelo] | ollama[:modelo] (padrão: $BIDSIM_LLM; senão anthropic se houver ANTHROPIC_API_KEY; senão mock)")
-    parser.add_argument("--mode", choices=["aberto", "fechado"], default="aberto", help="modo de disputa")
+    parser.add_argument("--mode", choices=["aberto", "aberto_fechado", "fechado"], default="aberto",
+                        help="modo de disputa (fechado puro é contrafactual: vedado no pregão, art. 56 §1º)")
+    parser.add_argument("--anonimo", action="store_true", help="placar sem identificação (pseudônimo por certame)")
+    parser.add_argument("--canal", action="store_true", help="abre o canal público de mensagens entre licitantes")
+    parser.add_argument("--sem-recurso", action="store_true", help="edital sem prazo de recurso")
+    parser.add_argument("--sanear", action="store_true", help="Pregoeiro saneia pendências formais em vez de inabilitar")
     parser.add_argument("--sigiloso", action="store_true", help="valor de referência sigiloso (só o Pregoeiro conhece)")
     parser.add_argument("--sem-pregoeiro", action="store_true", help="julgamento só pela regra de menor preço (linha de base do DSM2)")
     parser.add_argument("--sem-controle", action="store_true")
-    parser.add_argument("--custos", choices=["choque", "uniforme"], default="choque", help="choque ±cost-noise sobre o custo base, ou custo sorteado por certame em [700, 900]")
+    parser.add_argument("--custos", choices=["choque", "uniforme", "lognormal"], default="choque",
+                        help="choque ±cost-noise sobre o custo base; uniforme em [700, 900]; lognormal (mediana 800)")
+    parser.add_argument("--componente-comum", type=float, default=0.0, help="desvio do choque comum a todos os custos do certame")
     parser.add_argument("--cost-noise", type=float, default=0.05, help="choque de custo por certame (fração)")
     parser.add_argument("--custo-incerto", type=float, default=0.0, help="desvio-padrão relativo do erro de estimativa de custo")
     parser.add_argument("--vies-estimativa", type=float, default=0.0, help="viés médio do estimador (ex.: -0.05 = subestima 5%%)")
@@ -78,24 +93,32 @@ def main() -> None:
     parser.add_argument("--log", default=None, help="caminho da ata JSONL (padrão: logs/ata_<data>.jsonl)")
     args = parser.parse_args()
 
+    from src.env.tender import TenderConfig
+
     market = MarketConfig(cost_model=args.custos, cost_noise=args.cost_noise, estimate_noise=args.custo_incerto,
+                          common_noise=args.componente_comum,
                           estimate_bias=args.vies_estimativa, capacity_penalty=args.capacidade,
                           capacity_tenders=2 if args.capacidade else 0, doc_failure_prob=args.falha_docs)
     log_path = args.log or os.path.join("logs", f"ata_{datetime.now():%Y%m%d_%H%M%S}.jsonl")
+    config = TenderConfig(dispute_mode=args.mode, confidential_benchmark=args.sigiloso,
+                          judgement_mode="regra" if args.sem_pregoeiro else "pregoeiro", anonymous_board=args.anonimo,
+                          communication_channel=args.canal, appeals=not args.sem_recurso)
     runner, agents = build_demo(args.tenders, args.seed, args.llm, log_path, args.reflect, mode=args.mode,
-                                confidential=args.sigiloso, judgement="regra" if args.sem_pregoeiro else "pregoeiro",
-                                with_controle=not args.sem_controle, market=market)
+                                judgement=config.judgement_mode, with_controle=not args.sem_controle, market=market,
+                                config=config, pregoeiro_params={"sanear": args.sanear})
 
     llm = [a for a in agents if a.kind == "llm"]
     if llm:
         print(f"LLM do licitante {llm[0].agent_id}: {llm[0].client.model_name}")
     print(f"Modo {args.mode}; valor de referência {'sigiloso' if args.sigiloso else 'público'}; "
-          f"julgamento {'pela regra' if args.sem_pregoeiro else 'pelo Pregoeiro'}.")
+          f"julgamento {'pela regra' if args.sem_pregoeiro else 'pelo Pregoeiro'}; "
+          f"placar {'anônimo' if args.anonimo else 'identificado'}; canal {'aberto' if args.canal else 'fechado'}; "
+          f"recurso {'não' if args.sem_recurso else 'sim'}.")
     print("Licitantes:")
     for a in agents:
         print(f"  {a.agent_id}: {a.kind:<8} custo base={a.base_cost:8.2f}")
     print()
-    print(f"{'certame':>7} {'status':>21} {'vencedor':>8} {'tipo':>8} {'preço':>9} {'deságio%':>9} {'menor custo?':>12} alertas")
+    print(f"{'certame':>7} {'status':>21} {'vencedor':>8} {'tipo':>8} {'preço':>9} {'deságio%':>9} {'menor custo?':>12} recursos  alertas")
     kinds = {a.agent_id: a.kind for a in agents}
     for i in range(1, args.tenders + 1):
         r = runner.run_tender(i)
@@ -104,8 +127,9 @@ def main() -> None:
         cheapest = min(log.true_costs, key=log.true_costs.get) if log.true_costs else None
         eff = "-" if w is None else ("sim" if w == cheapest else "não")
         alerts = ",".join(a["tipo"] for a in r.get("alerts", [])) or "-"
+        appeals = ",".join(f"{a['appellant']}:{a['outcome']}" for a in r.get("appeals", [])) or "-"
         print(f"{r['tender_id']:>7} {r['status']:>21} {str(w):>8} {kinds.get(w, '-'):>8} {r['price'] or 0:>9.2f} "
-              f"{r['desagio_pct']:>9.2f} {eff:>12} {alerts}")
+              f"{r['desagio_pct']:>9.2f} {eff:>12} {appeals:>8}  {alerts}")
 
     print("\nDesempenho acumulado (lucro com custo real):")
     by_kind = defaultdict(lambda: [0, 0.0])
