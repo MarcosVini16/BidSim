@@ -47,14 +47,32 @@ from src.phase import Phase
 
 @dataclass
 class CompetitorModel:
-    """Crença sobre um concorrente: até onde ele aceita baixar o preço."""
+    """Crenças sobre um concorrente, separadas pelo tipo de evidência.
 
-    agent_id: int
-    floor_estimate: float | None = None  # piso estimado (preço mínimo que ele aceita)
+    - ``floor_estimate`` (+ ``floor_var``): até onde ele aceita baixar. Evidência: o último
+      lance de quem perdeu uma disputa aberta (parou de cobrir perto do piso). Para o
+      vencedor só há cota superior.
+    - ``typical_bid``: quanto ele costuma propor quando não vê os outros (proposta selada no
+      modo fechado). Inclui a margem dele; **não** é piso.
+
+    A dispersão do piso (``floor_sd``) mede quanto a crença varia entre certames: com custos
+    sorteados a cada certame ela é alta, e o agente deixa de tratar a média como certeza.
+    """
+
+    agent_id: object
+    floor_estimate: float | None = None
+    floor_var: float = 0.0
+    floor_obs: int = 0
+    typical_bid: float | None = None
+    bid_obs: int = 0
     lowest_seen: float | None = None  # menor lance visto no certame corrente
     tenders_seen: int = 0
     wins: int = 0
     final_bids: list[float] = field(default_factory=list)
+
+    @property
+    def floor_sd(self) -> float:
+        return self.floor_var ** 0.5
 
     def observe_bid(self, price: float):
         """Revisão durante a disputa: um lance abaixo do piso estimado o refuta."""
@@ -62,29 +80,38 @@ class CompetitorModel:
         if self.floor_estimate is not None and price < self.floor_estimate:
             self.floor_estimate = price
 
-    def observe_result(self, final_bid: float, won: bool, learning_rate: float):
-        """Revisão após o certame.
+    def observe_result(self, final_bid: float, won: bool, learning_rate: float, mode: str = "aberto"):
+        """Revisão após o certame, conforme o modo de disputa.
 
-        - Perdedor: parou de cobrir em ``final_bid``, então o piso dele está perto disso.
-        - Vencedor: só sabemos que o piso dele é <= ``final_bid`` (cota superior).
-
-        Nos dois casos a evidência entra por média móvel exponencial, para que crenças
-        antigas decaiam (custos mudam entre certames). Se o vencedor só fosse revisado para
-        baixo, uma única vitória barata por sorte fixaria uma crença pessimista para sempre
-        e o agente nunca mais disputaria (armadilha observada na primeira versão).
+        Disputa aberta (aberto, aberto-fechado): o lance final informa o piso. Perdedor parou
+        de cobrir ali; vencedor só dá cota superior. A evidência entra por média móvel, e a
+        variância acompanha o tamanho das surpresas.
+        Modo fechado: o lance é uma proposta selada com margem; atualiza ``typical_bid``.
         """
         self.tenders_seen += 1
         self.final_bids.append(final_bid)
         self.lowest_seen = None
         if won:
             self.wins += 1
+        if mode == "fechado":
+            self.bid_obs += 1
+            self.typical_bid = final_bid if self.typical_bid is None else (
+                (1 - learning_rate) * self.typical_bid + learning_rate * final_bid)
+            return
+        self.floor_obs += 1
+        if won and self.floor_estimate is not None and final_bid >= self.floor_estimate:
+            # vencedor: cota superior consistente com a crença; confirma sem subir o piso
+            self.floor_var *= (1 - learning_rate)
+            return
         if self.floor_estimate is None:
             self.floor_estimate = final_bid
-        else:
-            self.floor_estimate = (1 - learning_rate) * self.floor_estimate + learning_rate * final_bid
+            return
+        dev = final_bid - self.floor_estimate
+        self.floor_estimate += learning_rate * dev
+        self.floor_var = (1 - learning_rate) * self.floor_var + learning_rate * dev * dev
 
     def confident(self, min_observations: int) -> bool:
-        return self.floor_estimate is not None and self.tenders_seen >= min_observations
+        return self.floor_estimate is not None and self.floor_obs >= min_observations
 
 
 # ---------------------------------------------------------------------- intenções e planos
@@ -141,6 +168,10 @@ class BDIBidder(BaseBidder):
         self.cost_bias = 0.0  # crença: custo real / estimado - 1 (média móvel)
         self.benchmark_belief: float | None = None  # crença sobre o valor de referência sigiloso
         self.negotiation_plans: list[Plan] = self._negotiation_library()
+        self.caution = 1.0  # quantos desvios-padrão de folga antes de desistir por crença
+        # crença sobre a chance de provimento de cada fundamento de recurso (média móvel)
+        self.appeal_success = {"documentacao_sanavel": 0.6, "desclassificacao_indevida": 0.3,
+                               "inexequibilidade_vencedor": 0.3}
 
     # ================================================================== percepção
     def _reset_for_new_tender(self):
@@ -157,9 +188,10 @@ class BDIBidder(BaseBidder):
         match event.topic:
             case "leaderboard_update":
                 self.awaiting_confirmation = False
-                for aid, price in event.content.items():
-                    if aid != self.agent_id:
-                        self.competitor(aid).observe_bid(price)
+                if not self.board_is_anonymous:  # anônimo: não dá para ligar lance a concorrente
+                    for aid, price in event.content.items():
+                        if aid != self.my_key:
+                            self.competitor(aid).observe_bid(price)
                 self._check_intention_after_belief_change()
             case "bid_rejected" if event.content.get("bidder") == self.agent_id:
                 # Falha de plano: o ambiente recusou o lance
@@ -173,9 +205,10 @@ class BDIBidder(BaseBidder):
                     b = float(result["benchmark"])
                     self.benchmark_belief = b if self.benchmark_belief is None else (
                         (1 - self.learning_rate) * self.benchmark_belief + self.learning_rate * b)
+                mode = result.get("dispute_mode", "aberto")
                 for aid, final_bid in result.get("final_bids", {}).items():
-                    if aid != self.agent_id:
-                        self.competitor(aid).observe_result(final_bid, aid == result.get("winner"), self.learning_rate)
+                    if aid != self.agent_id:  # o resultado (ata) identifica os licitantes
+                        self.competitor(aid).observe_result(final_bid, aid == result.get("winner"), self.learning_rate, mode)
             case _:
                 pass
 
@@ -204,12 +237,16 @@ class BDIBidder(BaseBidder):
 
     def generate_options(self) -> list[str]:
         """Desejos possíveis dado o estado de crenças."""
-        if self.withdrawn or self.phase is None:
+        if self.phase is None:
+            return []
+        if self.withdrawn and not self.in_final_round():
             return []
         if self.phase == Phase.PROPOSAL and self.current_bid is None:
             return ["!participar"]
         if self.phase == Phase.DISPUTE and self.current_bid is not None and not self.is_leader():
             return ["!liderar"]
+        if self.in_final_round():
+            return ["!lance_final"]
         return []
 
     def deliberate(self, options: list[str]):
@@ -315,18 +352,35 @@ class BDIBidder(BaseBidder):
                     self._neg_rationale(it, "recusar", request, "Não há preço possível entre o alvo e o piso."))
 
     # ================================================================== crenças derivadas
-    def rival_floor(self, confident_only: bool = True) -> tuple[int, float] | None:
-        """Menor piso estimado entre os concorrentes do placar atual (ou todos conhecidos)."""
+    def _rival_ids(self) -> list:
         board = self.beliefs.get("leaderboard")
-        ids = [a for a in (board or self.competitors) if a != self.agent_id]
+        if board and not self.board_is_anonymous:
+            return [a for a in board if a != self.my_key]
+        return [a for a in self.competitors if a != self.agent_id]  # anônimo: todos os conhecidos
+
+    def rival_floor(self, confident_only: bool = True) -> tuple[object, float] | None:
+        """Menor piso estimado entre os concorrentes do placar atual (ou todos conhecidos)."""
         floors = [
             (a, self.competitors[a].floor_estimate)
-            for a in ids
+            for a in self._rival_ids()
             if a in self.competitors
             and self.competitors[a].floor_estimate is not None
             and (not confident_only or self.competitors[a].confident(self.min_observations))
         ]
         return min(floors, key=lambda x: x[1]) if floors else None
+
+    def rival_floor_upper(self) -> tuple[object, float] | None:
+        """Piso do rival mais forte somado à incerteza: ``piso + caution * desvio``."""
+        rf = self.rival_floor()
+        if rf is None:
+            return None
+        return rf[0], rf[1] + self.caution * self.competitors[rf[0]].floor_sd
+
+    def rival_typical(self) -> tuple[object, float] | None:
+        """Menor lance típico (proposta selada) entre os concorrentes conhecidos."""
+        bids = [(a, m.typical_bid) for a, m in self.competitors.items()
+                if a != self.agent_id and m.typical_bid is not None and m.bid_obs >= self.min_observations]
+        return min(bids, key=lambda x: x[1]) if bids else None
 
     def _beliefs_snapshot(self) -> dict:
         lead = self.leader()
@@ -339,6 +393,7 @@ class BDIBidder(BaseBidder):
             "preco_lider": lead[1] if lead else None,
             "rival_mais_forte": rf[0] if rf else None,
             "piso_estimado_rival": round(rf[1], 2) if rf else None,
+            "desvio_piso_rival": round(self.competitors[rf[0]].floor_sd, 2) if rf else None,
             "modo_disputa": self.dispute_mode,
             "vies_custo": round(self.cost_bias, 4),
             "teto_acreditado": round(self.benchmark_belief, 2) if self.benchmark_belief else None,
@@ -365,7 +420,7 @@ class BDIBidder(BaseBidder):
                  body=BDIBidder._plan_abstain),
             Plan("proposta_selada", "!participar",
                  # modo fechado: um único lance, contra a crença sobre o lance típico do rival
-                 context=lambda a: a.dispute_mode == "fechado" and a.rival_floor() is not None,
+                 context=lambda a: a.dispute_mode == "fechado" and a.rival_typical() is not None,
                  body=BDIBidder._plan_sealed_proposal),
             Plan("proposta_informada", "!participar",
                  context=lambda a: a.rival_floor() is not None,
@@ -375,8 +430,8 @@ class BDIBidder(BaseBidder):
                  body=BDIBidder._plan_default_proposal),
             # ---------------- +!liderar (fase de disputa)
             Plan("desistencia_antecipada", "!liderar",
-                 # rival já aceitou preço abaixo do meu piso: cobrirá qualquer lance que eu possa dar
-                 context=lambda a: (rf := a.rival_floor()) is not None and rf[1] < a.minimum_price(),
+                 # rival aceita preço abaixo do meu piso MESMO considerando a incerteza da crença
+                 context=lambda a: (rf := a.rival_floor_upper()) is not None and rf[1] < a.minimum_price(),
                  body=BDIBidder._plan_early_withdraw),
             Plan("cobrir_lider", "!liderar",
                  context=lambda a: (lead := a.leader()) is not None and a.can_lower_to(lead[1] - a.decrement),
@@ -388,6 +443,16 @@ class BDIBidder(BaseBidder):
             Plan("desistir", "!liderar",
                  context=lambda a: True,
                  body=BDIBidder._plan_withdraw),
+            # ---------------- +!lance_final (etapa fechada do aberto-fechado)
+            Plan("final_sombreado", "!lance_final",
+                 # líder: só baixa se acredita que o 2º pode chegar abaixo do meu lance atual
+                 context=lambda a: a.is_leader() and (rf := a.rival_floor()) is not None and rf[1] < a.current_bid,
+                 body=BDIBidder._plan_final_shade),
+            Plan("final_cobrir", "!lance_final",
+                 context=lambda a: not a.is_leader() and (lead := a.leader()) is not None
+                 and max(a.minimum_price(), lead[1] - a.decrement) < a.current_bid - 0.005,
+                 body=BDIBidder._plan_final_cover),
+            Plan("final_manter", "!lance_final", context=lambda a: True, body=BDIBidder._plan_final_keep),
         ]
 
     # ---------------- corpos dos planos
@@ -407,7 +472,7 @@ class BDIBidder(BaseBidder):
         it.status = "concluida"
 
     def _plan_sealed_proposal(self, it: Intention):
-        rid, typical = self.rival_floor()
+        rid, typical = self.rival_typical()
         ceiling = min(self.benchmark, self.ideal_price())
         price = max(self.minimum_price(), min(ceiling, typical - self.decrement))
         self.submit_bid(price, "initial_proposal", self._rationale(
@@ -422,12 +487,12 @@ class BDIBidder(BaseBidder):
         it.status = "concluida"
 
     def _plan_early_withdraw(self, it: Intention):
-        rid, floor = self.rival_floor()
+        rid, floor = self.rival_floor_upper()
         self.withdrawn = True
         it.status = "abandonada"
         self.announce("withdraw", self._rationale(
             it, "desistencia_antecipada",
-            f"Acredito que o licitante {rid} aceita até {floor:.2f}, abaixo do meu piso; disputa considerada inviável."))
+            f"Mesmo com a incerteza da crença, o licitante {rid} aceita até {floor:.2f}, abaixo do meu piso; disputa inviável."))
 
     def _plan_cover_leader(self, it: Intention):
         lid, lprice = self.leader()
@@ -444,3 +509,61 @@ class BDIBidder(BaseBidder):
         self.withdrawn = True
         it.status = "abandonada"
         self.announce("withdraw", self._rationale(it, "desistir", "Não há lance válido acima do piso próprio."))
+
+    def _plan_final_shade(self, it: Intention):
+        rid, floor = self.rival_floor()
+        price = max(self.minimum_price(), floor - self.decrement)
+        self.submit_final_bid(price, self._rationale(
+            it, "final_sombreado", f"Lidero, mas acredito que {rid} aceita até {floor:.2f}; lance final logo abaixo, sem descer do piso."))
+        it.status = "concluida"
+
+    def _plan_final_cover(self, it: Intention):
+        lid, lprice = self.leader()
+        price = max(self.minimum_price(), lprice - self.decrement)
+        self.submit_final_bid(price, self._rationale(
+            it, "final_cobrir", f"Lance final abaixo do melhor lance ({lprice:.2f}), limitado ao piso."))
+        it.status = "concluida"
+
+    def _plan_final_keep(self, it: Intention):
+        self.final_done = True
+        it.status = "concluida"
+        self._log("final_mantido", lance=self.current_bid)
+
+    # ================================================================== recurso (!recorrer)
+    def decide_appeal(self, declared: dict):
+        """Desejo ``!recorrer``: só se o valor esperado (chance acreditada × ganho − custo) for positivo."""
+        options = []
+        my_price = (declared.get("final_prices") or {}).get(self.agent_id)
+        if my_price is None:
+            return None
+        gain = my_price - self.corrected_cost()
+        if self.agent_id in (declared.get("inhabilitated") or {}) and self.doc_status == "sanavel":
+            options.append(("documentacao_sanavel", "Pendência formal sanável por diligência (art. 64)."))
+        reason = (declared.get("disqualified") or {}).get(self.agent_id, "")
+        if "inexequível" in reason and self.cost <= my_price:
+            options.append(("desclassificacao_indevida", "O custo declarado cobre o preço: a proposta é exequível."))
+        winner, wprice = declared.get("winner"), declared.get("price")
+        eliminated = set(declared.get("inhabilitated") or {}) | set(declared.get("disqualified") or {})
+        line = [a for a in declared.get("ranking", []) if a not in eliminated and a != winner]
+        threshold = 0.75 * self.benchmark if self.benchmark != float("inf") else None
+        if winner is not None and line and line[0] == self.agent_id and threshold and wprice < threshold:
+            options.append(("inexequibilidade_vencedor", f"O preço vencedor {wprice:.2f} está abaixo do limiar de exequibilidade."))
+        best = None
+        for ground, text in options:
+            ev = self.appeal_success[ground] * gain - self.appeal_cost
+            self._log("avalia_recurso", fundamento=ground, chance=round(self.appeal_success[ground], 3),
+                      ganho=round(gain, 2), valor_esperado=round(ev, 2))
+            if ev > 0 and (best is None or ev > best[2]):
+                best = (ground, text, ev)
+        if best is None:
+            return None
+        ground, text, ev = best
+        it = Intention(goal="!recorrer", basis=None, created_tick=self.tick, plan=f"recorrer_{ground}")
+        return ground, text, self._rationale(it, f"recorrer_{ground}",
+                                             f"Valor esperado {ev:.2f} > 0 (chance acreditada {self.appeal_success[ground]:.0%}).")
+
+    def on_appeal_outcome(self, ground: str, granted: bool):
+        old = self.appeal_success[ground]
+        self.appeal_success[ground] = (1 - self.learning_rate) * old + self.learning_rate * (1.0 if granted else 0.0)
+        self._log("revisao_chance_recurso", fundamento=ground, provido=granted, antes=round(old, 3),
+                  agora=round(self.appeal_success[ground], 3))

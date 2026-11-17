@@ -19,9 +19,11 @@ def test_trivial_open_mode_is_competitive_and_efficient():
     results = runner.run()
     check_season(runner)
     assert all(r["status"] == "adjudicado" for r in results)
-    # leilão aberto com custo conhecido: em regra vence o mais eficiente; a exceção é erro de crença
-    # (BDI desiste cedo por acreditar que um rival aceita preço abaixo do seu piso)
-    assert efficiency(runner) >= 0.9
+    # leilão aberto com custo conhecido: vence o mais eficiente, a menos de um intervalo mínimo
+    # (custos mais próximos que o decremento empatam pela ordem de chegada)
+    for r, n in zip(results, runner.logs):
+        cheapest = min(n.true_costs.values())
+        assert n.true_costs[r["winner"]] <= cheapest + runner.config.minimum_decrement
     assert min(r["desagio_pct"] for r in results) > 5
 
 

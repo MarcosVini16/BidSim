@@ -19,18 +19,27 @@ certame:
     - [publication, published, proposal]
     - [proposal, no_proposals, closed]                 # certame deserto
     - [proposal, proposals_closed_open, dispute]       # modo aberto
-    - [proposal, proposals_closed_sealed, judgement]   # modo fechado: proposta selada é o lance final
-    - [dispute, dispute_closed, judgement]             # quiescência ou tempo máximo
-    - [judgement, adjudicated, control]                # Pregoeiro habilitou alguém
-    - [judgement, failed, control]                     # Pregoeiro declarou fracassado
+    - [proposal, proposals_closed_sealed, judgement]   # fechado puro (contrafactual: vedado no pregão, art. 56 §1º)
+    - [dispute, dispute_closed, judgement]             # modo aberto: quiescência ou tempo máximo
+    - [dispute, open_stage_closed, final_round]        # aberto-fechado: encerramento aleatório da etapa aberta
+    - [final_round, final_round_closed, judgement]     # lances finais fechados (até 10% do melhor)
+    - [judgement, result_declared, appeal]             # vencedor (ou fracasso) declarado: abre prazo de recurso
+    - [judgement, adjudicated, control]                # sem recurso no edital, ou depois do recurso
+    - [judgement, failed, control]
     - [judgement, judgement_timeout, control]          # Pregoeiro não concluiu: atos não praticados
     - [judgement, rule_judgement, control]             # julgamento só pela regra (linha de base do DSM2)
+    - [appeal, no_appeal, control]                     # ninguém manifestou intenção de recorrer
+    - [appeal, appeals_decided, control]               # recursos negados
+    - [appeal, appeal_granted, judgement]              # recurso provido: julgamento reaberto
+    - [appeal, appeal_timeout, control]                # Pregoeiro não decidiu: ato não praticado
     - [control, audit_complete, closed]
     - [control, audit_timeout, closed]                 # Controle ausente: resultado sem auditoria
   timeouts:
     proposal: proposal_ticks
     dispute: dispute_max_ticks
+    final_round: final_round_ticks
     judgement: judgement_max_ticks
+    appeal: appeal_max_ticks
     control: control_max_ticks
 
 negociacao:
@@ -73,3 +82,21 @@ habilitacao:
     - [submitted, inhabilitate, inhabilitated]
   timeouts:
     awaiting: reply_ticks
+
+recurso:
+  description: >
+    Recurso contra o resultado declarado (art. 165). Intenção, razões do recorrente,
+    contrarrazões do vencedor (facultativas) e decisão do Pregoeiro. É público.
+  initial: start
+  terminal: [granted, denied, lapsed]
+  transitions:
+    - [start, appeal_intent, intent]
+    - [intent, appeal_reasons, reasoned]
+    - [intent, timeout, lapsed]                        # intenção sem razões no prazo
+    - [reasoned, counter_reasons, countered]
+    - [reasoned, appeal_granted, granted]
+    - [reasoned, appeal_denied, denied]
+    - [countered, appeal_granted, granted]
+    - [countered, appeal_denied, denied]
+  timeouts:
+    intent: reply_ticks

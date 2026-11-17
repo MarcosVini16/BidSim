@@ -86,6 +86,7 @@ OPENING_ACTS = {
     "negotiation_request": "negociacao",
     "diligence_request": "diligencia",
     "habilitation_call": "habilitacao",
+    "appeal_intent": "recurso",
 }
 
 

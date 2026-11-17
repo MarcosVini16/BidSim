@@ -172,7 +172,7 @@ def test_bdi_cost_bias_belief_raises_floor_after_underestimation():
 def test_bdi_sealed_proposal_undercuts_rival_typical_bid():
     bus = EventBus()
     a = BDIBidder(1, cost=700, ideal_margin=0.25, minimum_margin=0.05, event_bus=bus, min_observations=1)
-    a.perceive([evt("tender_result", {"winner": 2, "price": 850, "final_bids": {1: 900, 2: 850}})])
+    a.perceive([evt("tender_result", {"winner": 2, "price": 850, "final_bids": {1: 900, 2: 850}, "dispute_mode": "fechado"})])
     n = TenderNotice(id=2, title="t", description="d", benchmark_price=1000.0, minimum_decrement=10.0, dispute_mode="fechado")
     a.perceive([evt("tender_notice", n), evt("phase_change", Phase.PROPOSAL)])
     a.act()

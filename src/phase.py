@@ -8,8 +8,10 @@ class Phase(StrEnum):
 
     PUBLICATION = "publication"  # edital publicado
     PROPOSAL = "proposal"  # propostas seladas
-    DISPUTE = "dispute"  # lances abertos (só no modo aberto)
+    DISPUTE = "dispute"  # lances abertos (modos aberto e aberto-fechado)
+    FINAL_ROUND = "final_round"  # aberto-fechado: lance final fechado dos melhores colocados
     JUDGEMENT = "judgement"  # aceitabilidade, negociação, diligência e habilitação (Pregoeiro)
+    APPEAL = "appeal"  # recurso contra o resultado declarado
     CONTROL = "control"  # auditoria pelo Controle
     CLOSED = "closed"  # encerrado
     NULL = "null"  # transição inexistente

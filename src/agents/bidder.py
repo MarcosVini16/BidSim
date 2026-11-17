@@ -21,7 +21,7 @@ class Bidder(BaseBidder):
                     self.goals.append("submit_initial_proposal")
             case "leaderboard_update":
                 lead = self.leader()
-                if lead and lead[0] != self.agent_id and self.phase == Phase.DISPUTE:
+                if lead and lead[0] != self.my_key and self.phase == Phase.DISPUTE:
                     if lead[1] > self.minimum_price() and "lower_bid" not in self.goals:
                         self.goals.append("lower_bid")
                     elif lead[1] <= self.minimum_price() and not self.beliefs.get("withdrawn"):
@@ -31,6 +31,14 @@ class Bidder(BaseBidder):
 
     def decide(self):
         """Regra condição-ação sobre os objetivos gerados pela percepção."""
+        if self.in_final_round():
+            lead = self.leader()
+            if not self.is_leader() and lead is not None:
+                target = max(self.minimum_price(), lead[1] - self.decrement)
+                if target < self.current_bid - 0.005:
+                    self.submit_final_bid(target, "Lance final: cobre o melhor lance até o piso.")
+                    return
+            self.final_done = True  # líder (ou sem margem): mantém o último lance
         for goal in list(self.goals):
             match goal:
                 case "submit_initial_proposal":

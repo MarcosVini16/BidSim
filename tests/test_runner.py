@@ -22,7 +22,7 @@ def test_demo_series_runs_end_to_end(tmp_path):
     assert len(rows) == len(runner.event_bus.history)
     assert {r["tender_id"] for r in rows} == {1, 2, 3, 4, 5}
     phases = [r["content"] for r in rows if r["topic"] == "phase_change" and r["tender_id"] == 1]
-    assert phases == [Phase.PROPOSAL, Phase.DISPUTE, Phase.JUDGEMENT, Phase.CONTROL, Phase.CLOSED]
+    assert phases == [Phase.PROPOSAL, Phase.DISPUTE, Phase.JUDGEMENT, Phase.APPEAL, Phase.CONTROL, Phase.CLOSED]
     # Só o ambiente (agent_id 0) muda de fase
     assert all(r["agent_id"] == 0 for r in rows if r["topic"] == "phase_change")
 

@@ -7,13 +7,16 @@ from src.protocol import ConversationTracker, InvalidTransition, load_protocols,
 from tests.invariants import phase_path_is_valid
 
 CLOCK_EVENTS = {"published", "no_proposals", "proposals_closed_open", "proposals_closed_sealed", "dispute_closed",
-                "adjudicated", "failed", "judgement_timeout", "rule_judgement", "audit_complete", "audit_timeout", "timeout"}
+                "adjudicated", "failed", "judgement_timeout", "rule_judgement", "audit_complete", "audit_timeout", "timeout",
+                "open_stage_closed", "final_round_closed", "result_declared", "no_appeal", "appeals_decided",
+                "appeal_timeout"}
 
 NOMINAL = {
     "certame": ["published", "proposals_closed_open", "dispute_closed", "adjudicated", "audit_complete"],
     "negociacao": ["negotiation_request", "counter_offer", "negotiation_request", "accept_offer", "close_negotiation"],
     "diligencia": ["diligence_request", "diligence_response"],
     "habilitacao": ["habilitation_call", "habilitation_docs", "habilitate"],
+    "recurso": ["appeal_intent", "appeal_reasons", "counter_reasons", "appeal_denied"],
 }
 
 OUT_OF_ORDER = {
@@ -21,6 +24,7 @@ OUT_OF_ORDER = {
     "negociacao": ["accept_offer"],  # aceite sem pedido
     "diligencia": ["diligence_response"],  # resposta sem pedido
     "habilitacao": ["habilitation_call", "habilitate"],  # habilitar sem documentos
+    "recurso": ["appeal_intent", "appeal_granted"],  # decidir sem razões
 }
 
 
@@ -45,7 +49,7 @@ def test_every_protocol_event_is_a_catalog_act_or_clock_event():
 def test_every_judgement_act_belongs_to_some_conversation_protocol():
     used = {ev for spec in load_protocols().values() for (_, ev) in spec.transitions}
     for name, spec in ACTS.items():
-        if spec.topic == "judgement":
+        if spec.topic in ("judgement", "appeal"):
             assert name in used, name
 
 

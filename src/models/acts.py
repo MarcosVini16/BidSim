@@ -95,6 +95,8 @@ class HabilitationCall(_Strict):
 class HabilitationDocs(_Strict):
     complete: bool
     documentos: list[str] = Field(default_factory=list)
+    pendencias: list[str] = Field(default_factory=list)
+    sanavel: bool = False  # pendência formal, corrigível por diligência (art. 64)
 
 
 class Decision(_Strict):
@@ -117,6 +119,34 @@ class Alert(_Strict):
     descricao: str
     evidencia: list[int] = Field(min_length=1)
     recomendacao: Literal["registrar", "apurar", "anular"] = "registrar"
+
+
+APPEAL_GROUNDS = ("documentacao_sanavel", "desclassificacao_indevida", "inexequibilidade_vencedor")
+AppealGround = Literal["documentacao_sanavel", "desclassificacao_indevida", "inexequibilidade_vencedor"]
+
+
+class AppealIntent(_Strict):
+    ground: AppealGround
+
+
+class AppealReasons(_Strict):
+    ground: AppealGround
+    razoes: str = Field(max_length=600)
+
+
+class CounterReasons(_Strict):
+    razoes: str = Field(max_length=600)
+
+
+class AppealDecision(_Strict):
+    appellant: int
+    ground: AppealGround
+    effect: Literal["reintegrar_recorrente", "desclassificar_vencedor", "nenhum"]
+    reason: str
+
+
+class ForumMessage(_Strict):
+    text: str = Field(min_length=1, max_length=280)
 
 
 class AuditComplete(_Strict):
@@ -152,14 +182,23 @@ ACTS: dict[str, ActSpec] = {s.name: s for s in [
     _spec("bid_rejected", "bid_rejected", [E], None, "Informa ao licitante, em privado, que o lance dele foi recusado e por quê.", private=True),
     _spec("act_rejected", "act_rejected", [E], None, "Informa ao remetente, em privado, que um ato de julgamento foi recusado (fora do protocolo).", private=True),
     _spec("ranking", "ranking", [E], None, "Entrega ao Pregoeiro, em privado, a classificação, o valor de referência e o limiar de exequibilidade."),
-    _spec("tender_result", "tender_result", [E], None, "Publica o resultado: vencedor, preço, deságio, desclassificações e atos não praticados."),
+    _spec("tender_result", "tender_result", [E], None, "Publica o resultado final: vencedor, preço, deságio, desclassificações, recursos e atos não praticados."),
+    _spec("winner_declared", "declaration", [E], None, "Declara o resultado provisório (vencedor ou fracasso) e abre o prazo de intenção de recurso."),
+    _spec("final_round", "phase_change", [E], None, "Aberto-fechado: anuncia quem pode dar o lance final fechado (até 10% do melhor; ao menos 3)."),
+    _spec("forum_post", "forum_board", [E], None, "Repassa a todos uma mensagem aceita no canal entre licitantes, com autor (ou pseudônimo) e referência."),
+    _spec("pseudonym", "credential", [E], None, "Placar anônimo: informa ao licitante, em privado, o pseudônimo dele neste certame.", private=True),
     _spec("execution", "execution", [E], None, "Revela ao vencedor, em privado, o custo real de execução do contrato (custo incerto).", private=True),
     _spec("bus_violation", "incident", [E], None, "Registra na ata (só auditoria) uma tentativa de publicação recusada pelo barramento."),
     _spec("agent_failure", "incident", [E], None, "Registra na ata (só auditoria) que um agente falhou e ficou inativo no certame."),
     # licitante
     _spec("initial_proposal", "proposal", [B], Bid, "Proposta selada (fase de propostas). Só o ambiente lê."),
     _spec("lower_bid", "proposal", [B], Bid, "Novo lance na disputa aberta. Só o ambiente lê; o placar resultante é público."),
+    _spec("final_bid", "proposal", [B], Bid, "Lance final fechado (aberto-fechado), só para os habilitados à etapa; não pode subir o próprio lance."),
     _spec("abstain", "bidder_status", [B], None, "Declara que não participará do certame."),
+    _spec("forum_message", "forum", [B], ForumMessage, "Mensagem livre ao canal entre licitantes. Vai só ao ambiente, que a repassa se o edital abrir o canal e o limite permitir."),
+    _spec("appeal_intent", "appeal", [B], AppealIntent, "Manifesta intenção de recorrer do resultado declarado, com o fundamento."),
+    _spec("appeal_reasons", "appeal", [B], AppealReasons, "Apresenta as razões do recurso."),
+    _spec("counter_reasons", "appeal", [B], CounterReasons, "Contrarrazões do vencedor declarado."),
     _spec("withdraw", "bidder_status", [B], None, "Declara que deixa de cobrir lances neste certame."),
     _spec("counter_offer", "judgement", [B], Offer, "Responde à negociação com um preço menor que o atual, mas maior que o alvo.", private=True),
     _spec("accept_offer", "judgement", [B], Offer, "Aceita o preço-alvo proposto pelo Pregoeiro.", private=True),
@@ -176,6 +215,8 @@ ACTS: dict[str, ActSpec] = {s.name: s for s in [
     _spec("habilitate", "judgement_decision", [P], Decision, "Declara o licitante habilitado; o ambiente adjudica a ele."),
     _spec("inhabilitate", "judgement_decision", [P], Decision, "Declara o licitante inabilitado; o próximo colocado é chamado."),
     _spec("declare_failed", "judgement_decision", [P], FailedDeclaration, "Declara o certame fracassado: nenhuma proposta aceitável e habilitada."),
+    _spec("appeal_granted", "appeal", [P], AppealDecision, "Dá provimento ao recurso: reintegra o recorrente ou desclassifica o vencedor; o julgamento é reaberto."),
+    _spec("appeal_denied", "appeal", [P], AppealDecision, "Nega provimento ao recurso, com motivo."),
     # controle
     _spec("alert", "control", [C], Alert, "Sinaliza uma irregularidade com gravidade, regra e IDs de evento como evidência."),
     _spec("audit_complete", "control", [C], AuditComplete, "Informa que a auditoria do certame terminou."),
@@ -197,6 +238,11 @@ READ_POLICY: dict[str, frozenset[Role]] = {
     "judgement": frozenset({B, P}),  # atos privados: entregues só ao destinatário
     "judgement_decision": frozenset({B, P, C}),
     "control": frozenset({B, P, C}),
+    "declaration": frozenset({B, P, C}),
+    "credential": frozenset({B}),
+    "appeal": frozenset({B, P, C}),
+    "forum": frozenset(),  # mensagens chegam só ao ambiente, que modera e repassa
+    "forum_board": frozenset({B, P, C}),
 }
 AUDIT_ROLES = frozenset({E, C})
 

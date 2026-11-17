@@ -11,6 +11,7 @@ Tolerância a falha:
   (ex.: Pregoeiro no julgamento) — o ambiente segue pelo relógio.
 """
 
+import math
 import random
 from dataclasses import dataclass, field
 from typing import Literal
@@ -26,16 +27,26 @@ from src.phase import Phase
 
 @dataclass
 class MarketConfig:
-    """Parâmetros do mercado (natureza)."""
+    """Parâmetros do mercado (natureza).
 
-    cost_model: Literal["choque", "uniforme"] = "choque"
+    Os sorteios de cada certame usam um gerador próprio, semeado por (semente, certame), e
+    seguem a ordem das posições dos licitantes. Assim, dois braços de um experimento com a
+    mesma semente e o mesmo número de licitantes recebem **os mesmos custos** (números
+    aleatórios comuns), e a diferença entre eles vem só dos agentes.
+    """
+
+    cost_model: Literal["choque", "uniforme", "lognormal"] = "choque"
     cost_noise: float = 0.0  # "choque": custo real = base * (1 ± noise)
     cost_range: tuple[float, float] = (700.0, 900.0)  # "uniforme": custo real sorteado por certame
+    cost_median: float = 800.0  # "lognormal": mediana
+    cost_sigma: float = 0.08  # "lognormal": desvio do log (assimetria à direita)
+    common_noise: float = 0.0  # componente comum: todos os custos do certame sobem/descem juntos (desvio relativo)
     estimate_noise: float = 0.0  # desvio-padrão relativo do erro de estimativa (custo incerto)
     estimate_bias: float = 0.0  # viés médio do estimador (negativo = empresas subestimam)
     capacity_penalty: float = 0.0  # aumento do custo de quem venceu recentemente
     capacity_tenders: int = 0  # por quantos certames a capacidade fica ocupada
-    doc_failure_prob: float = 0.0  # chance de documentação incompleta por certame
+    doc_failure_prob: float = 0.0  # chance de pendência documental por certame
+    doc_sanable_share: float = 0.5  # fração das pendências que é formal/sanável (art. 64)
 
 
 @dataclass
@@ -46,6 +57,8 @@ class TenderLog:
     true_costs: dict[int, float]
     estimated_costs: dict[int, float]
     documents_ok: dict[int, bool]
+    doc_status: dict[int, str] = field(default_factory=dict)
+    common_shock: float = 0.0
     result: dict = field(default_factory=dict)
 
 
@@ -66,7 +79,8 @@ class Runner:
         self.record = TenderRecord(log_path, tender_id=1) if log_path else None
         self.event_bus = EventBus(recorder=self.record.record_event if self.record else None)
         self.clock = SimulationClock()
-        self.rng = random.Random(seed)
+        self.seed = seed
+        self.rng = random.Random(seed)  # só a ordem dos agentes a cada tick
         self.max_ticks = max_ticks
         self.agents: list[Agent] = []
         self.results: list[dict] = []
@@ -96,20 +110,29 @@ class Runner:
     # ------------------------------------------------------------------ natureza
     def _nature(self, tender_id: int) -> TenderLog:
         m = self.market
-        true, est, docs = {}, {}, {}
-        for a in self.bidders():
+        rng = random.Random(f"nature-{self.seed}-{tender_id}")  # números aleatórios comuns entre braços
+        common = rng.gauss(0, m.common_noise) if m.common_noise else 0.0
+        true, est, docs, status = {}, {}, {}, {}
+        for a in self.bidders():  # ordem de registro = posição do licitante no mercado
             if m.cost_model == "uniforme":
-                cost = self.rng.uniform(*m.cost_range)
+                cost = rng.uniform(*m.cost_range)
+            elif m.cost_model == "lognormal":
+                cost = m.cost_median * math.exp(rng.gauss(0, m.cost_sigma))
             else:
-                cost = a.base_cost * (1 + self.rng.uniform(-m.cost_noise, m.cost_noise)) if m.cost_noise else a.base_cost
+                cost = a.base_cost * (1 + rng.uniform(-m.cost_noise, m.cost_noise)) if m.cost_noise else a.base_cost
+            cost *= 1 + common
             if m.capacity_tenders and tender_id - self.last_win.get(a.agent_id, -10**9) <= m.capacity_tenders:
                 cost *= 1 + m.capacity_penalty
-            estimate = cost * (1 + m.estimate_bias + self.rng.gauss(0, m.estimate_noise)) if m.estimate_noise or m.estimate_bias else cost
+            err = rng.gauss(0, m.estimate_noise) if m.estimate_noise else 0.0
+            estimate = cost * (1 + m.estimate_bias + err)
+            fail = rng.random() < m.doc_failure_prob
+            sanable = rng.random() < m.doc_sanable_share
             true[a.agent_id], est[a.agent_id] = round(cost, 2), round(max(estimate, 1.0), 2)
-            docs[a.agent_id] = self.rng.random() >= m.doc_failure_prob
+            status[a.agent_id] = "ok" if not fail else ("sanavel" if sanable else "insanavel")
+            docs[a.agent_id] = not fail
             a.cost = est[a.agent_id]
-            a.documents_ok = docs[a.agent_id]
-        return TenderLog(tender_id, true, est, docs)
+            a.doc_status = status[a.agent_id]
+        return TenderLog(tender_id, true, est, docs, status, round(common, 4))
 
     # ------------------------------------------------------------------ execução
     def _alive(self, agent: Agent, phase: Phase) -> bool:
@@ -148,7 +171,7 @@ class Runner:
         self.clock.reset()
         nature = self._nature(tender_id)
         participants = [a.agent_id for a in self.bidders() if a.agent_id not in self.dead]
-        tender = Tender(tender_id, self.event_bus, self.config, participants=participants)
+        tender = Tender(tender_id, self.event_bus, self.config, participants=participants, seed=self.seed)
         tender.initiate_tender()
         inactive: set[int] = set()
         while tender.current_phase != Phase.CLOSED:
