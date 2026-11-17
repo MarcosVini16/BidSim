@@ -1,0 +1,36 @@
+# Experimento de exemplo (molde para o DSM4). Roda em segundos com o LLM mock.
+#   uv run python -m experiments.run experiments/exemplo.yaml
+#   uv run python -m experiments.analyze results/exemplo --figures
+#
+# Pergunta ilustrativa: o modo de disputa e a composição da população mudam a eficiência e o deságio?
+
+name: exemplo
+tenders: 20
+seeds: 6
+llm: mock                       # para LLM real: anthropic:claude-haiku-5-5 (rode scripts/validar_llm.py antes)
+llm_cache: results/llm_cache.json
+llm_max_calls: 3000
+
+base:
+  population: {reativo: 2, bdi: 2, llm: 1}
+  tender:
+    dispute_mode: aberto_fechado
+    confidential_benchmark: true
+    appeals: true
+    communication_channel: false
+    anonymous_board: false
+  market:
+    cost_model: uniforme
+    cost_range: [700, 900]
+    estimate_noise: 0.05
+    doc_failure_prob: 0.1
+  pregoeiro: {sanear: false}
+  bidders:
+    bdi: {learning_rate: 0.5, caution: 1.0}
+
+factors:
+  tender.dispute_mode: [aberto, aberto_fechado]
+  population:
+    - {reativo: 5}
+    - {bdi: 5}
+    - {reativo: 2, bdi: 2, llm: 1}

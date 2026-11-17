@@ -18,6 +18,7 @@ import json
 import os
 import random
 import re
+from pathlib import Path
 from typing import Any, Callable, Literal, Protocol, TypeVar
 
 from pydantic import BaseModel, Field
@@ -113,7 +114,11 @@ class AgnoLLMClient:
         return self._agents[key]
 
     def complete(self, system: str, prompt: str, schema: type[T], context: dict) -> T:
-        content = self._agent(system, schema).run(prompt).content
+        out = self._agent(system, schema).run(prompt)
+        metrics = getattr(out, "metrics", None)
+        self.last_usage = {  # tokens reais quando o provedor informa (Agno RunOutput.metrics)
+            "input_tokens": _metric(metrics, "input_tokens"), "output_tokens": _metric(metrics, "output_tokens")}
+        content = out.content
         if isinstance(content, schema):
             return content
         if isinstance(content, dict):
@@ -201,22 +206,90 @@ class ScriptedLLMClient:
 
 
 class CachingLLMClient:
-    """Envolve um cliente e reaproveita respostas para o mesmo (system, prompt, schema)."""
+    """Reaproveita respostas para o mesmo (system, prompt, schema).
 
-    def __init__(self, inner: LLMClient):
+    Com ``path``, o cache é persistente em disco (JSON): rodar de novo o mesmo experimento
+    não gasta chamadas, e a resposta reaproveitada é a mesma (reprodutibilidade com LLM real).
+    """
+
+    def __init__(self, inner: LLMClient, path: str | Path | None = None):
         self.inner = inner
         self.model_name = inner.model_name
-        self.cache: dict[str, BaseModel] = {}
+        self.path = Path(path) if path else None
+        self.cache: dict[str, BaseModel | dict] = {}
         self.hits = 0
+        if self.path and self.path.exists():
+            self.cache.update(json.loads(self.path.read_text(encoding="utf-8")))
 
     def complete(self, system: str, prompt: str, schema: type[T], context: dict) -> T:
-        key = prompt_hash(system, prompt) + schema.__name__
+        key = f"{self.model_name}|{prompt_hash(system, prompt)}|{schema.__name__}"
         if key in self.cache:
             self.hits += 1
-            return self.cache[key]  # type: ignore[return-value]
+            hit = self.cache[key]
+            return hit if isinstance(hit, schema) else schema.model_validate(hit)  # type: ignore[return-value]
         result = self.inner.complete(system, prompt, schema, context)
         self.cache[key] = result
+        if self.path:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            data = {k: (v.model_dump() if isinstance(v, BaseModel) else v) for k, v in self.cache.items()}
+            self.path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
         return result
+
+
+class BudgetExceeded(RuntimeError):
+    """Teto de chamadas atingido: o agente cai na ação segura e a falha fica na ata."""
+
+
+class MeteredLLMClient:
+    """Conta chamadas e tokens e aplica um teto de chamadas (``max_calls``).
+
+    Tokens: usa os números do provedor quando o cliente interno os informa; senão estima por
+    caracteres / 4 (aproximação, marcada como ``estimado``). Fica do lado de dentro do cache:
+    respostas do cache não contam.
+    """
+
+    def __init__(self, inner: LLMClient, max_calls: int | None = None):
+        self.inner = inner
+        self.model_name = inner.model_name
+        self.max_calls = max_calls
+        self.usage = {"calls": 0, "input_tokens": 0, "output_tokens": 0, "estimated": False, "refused": 0}
+
+    def complete(self, system: str, prompt: str, schema: type[T], context: dict) -> T:
+        if self.max_calls is not None and self.usage["calls"] >= self.max_calls:
+            self.usage["refused"] += 1
+            raise BudgetExceeded(f"teto de {self.max_calls} chamadas atingido")
+        result = self.inner.complete(system, prompt, schema, context)
+        self.usage["calls"] += 1
+        real = getattr(self.inner, "last_usage", None) or {}
+        if real.get("input_tokens") is not None:
+            self.usage["input_tokens"] += real["input_tokens"]
+            self.usage["output_tokens"] += real.get("output_tokens") or 0
+        else:
+            self.usage["estimated"] = True
+            self.usage["input_tokens"] += (len(system) + len(prompt)) // 4
+            self.usage["output_tokens"] += len(result.model_dump_json()) // 4
+        return result
+
+    def cost_usd(self, usd_per_mtok_in: float, usd_per_mtok_out: float) -> float:
+        return (self.usage["input_tokens"] * usd_per_mtok_in + self.usage["output_tokens"] * usd_per_mtok_out) / 1e6
+
+
+def _metric(metrics, name):
+    if metrics is None:
+        return None
+    v = metrics.get(name) if isinstance(metrics, dict) else getattr(metrics, name, None)
+    if isinstance(v, list):  # algumas versões do Agno guardam uma lista por mensagem
+        v = sum(x for x in v if isinstance(x, (int, float)))
+    return v if isinstance(v, (int, float)) else None
+
+
+def find_meter(client) -> "MeteredLLMClient | None":
+    """Procura o medidor dentro de uma pilha de clientes (cache -> medidor -> provedor)."""
+    while client is not None:
+        if isinstance(client, MeteredLLMClient):
+            return client
+        client = getattr(client, "inner", None)
+    return None
 
 
 DEFAULT_MODELS = {
@@ -226,24 +299,27 @@ DEFAULT_MODELS = {
 }
 
 
-def make_llm_client(spec: str | None = None, seed: int = 0, temperature: float = 0.7) -> LLMClient:
+def make_llm_client(spec: str | None = None, seed: int = 0, temperature: float = 0.7,
+                    cache_path: str | None = None, max_calls: int | None = None) -> LLMClient:
     """Cria o cliente a partir de ``spec`` ou da variável ``BIDSIM_LLM``.
 
     Sem ``spec`` nem ``BIDSIM_LLM``: usa Anthropic se ``ANTHROPIC_API_KEY`` estiver definida,
     senão o mock. ``spec`` pode ser só o provedor (``anthropic``) — usa o modelo padrão dele.
     O modelo padrão da Anthropic pode ser trocado com ``BIDSIM_ANTHROPIC_MODEL``.
+    Pilha para provedor real: cache (``cache_path``, opcional em disco) -> medidor/teto
+    (``max_calls``) -> Agno.
     """
     spec = spec or os.environ.get("BIDSIM_LLM")
     if spec is None:
         spec = "anthropic" if os.environ.get("ANTHROPIC_API_KEY") else "mock"
     if spec == "mock":
-        return MockLLMClient(seed=seed)
+        return MeteredLLMClient(MockLLMClient(seed=seed), max_calls)  # mede chamadas; mock não usa cache
     provider, _, model_id = spec.partition(":")
     if not model_id:
         if provider not in DEFAULT_MODELS:
             raise ValueError("use mock, um provedor (anthropic, openai, ollama) ou provedor:modelo")
         model_id = os.environ.get(f"BIDSIM_{provider.upper()}_MODEL", DEFAULT_MODELS[provider])
-    return CachingLLMClient(AgnoLLMClient(provider, model_id, temperature))
+    return CachingLLMClient(MeteredLLMClient(AgnoLLMClient(provider, model_id, temperature), max_calls), cache_path)
 
 
 def to_json(data: Any) -> str:

@@ -62,7 +62,11 @@ def test_inhabilitation_cascade_season():
     for r in results:
         if r["winner"] is not None:
             assert r["winner"] not in r["inhabilitated"]
-            assert runner.logs[r["tender_id"] - 1].documents_ok[r["winner"]]
+            # pendência insanável nunca vence; pendência sanável só vence via recurso provido
+            status = runner.logs[r["tender_id"] - 1].doc_status[r["winner"]]
+            assert status != "insanavel"
+            if status == "sanavel":
+                assert any(a["appellant"] == r["winner"] and a["outcome"] == "provido" for a in r["appeals"])
 
 
 def test_uncertain_cost_produces_losses_and_bdi_learns_bias():

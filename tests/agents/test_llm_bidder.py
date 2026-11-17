@@ -116,14 +116,14 @@ def test_client_factory_prefers_anthropic_when_key_present(monkeypatch):
 
     monkeypatch.delenv("BIDSIM_LLM", raising=False)
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    assert isinstance(make_llm_client(), MockLLMClient)
+    assert isinstance(make_llm_client().inner, MockLLMClient)
 
     pytest.importorskip("agno")
     pytest.importorskip("anthropic")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-teste")
     assert make_llm_client().model_name == "anthropic:claude-haiku-5-5"
     assert make_llm_client("anthropic:claude-sonnet-5-5").model_name == "anthropic:claude-sonnet-5-5"
-    assert isinstance(make_llm_client("mock"), MockLLMClient)
+    assert isinstance(make_llm_client("mock").inner, MockLLMClient)
 
 
 # ---------------------------------------------------------------- DSM3: negociação
