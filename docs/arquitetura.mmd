@@ -1,6 +1,6 @@
 flowchart TB
     subgraph ENV["Ambiente (determinístico)"]
-        T["Tender<br/>fases · prazos · triagem<br/>placar · regra de preço<br/>conversas (ConversationTracker)<br/>adjudicação"]
+        T["Tender<br/>fases · prazos · triagem · placar (anônimo opcional)<br/>aberto / aberto-fechado (encerramento aleatório)<br/>regra de preço · conversas · recurso<br/>canal moderado · adjudicação"]
         C["SimulationClock<br/>ticks"]
         N["Natureza (Runner)<br/>custo real e estimado<br/>capacidade · documentos"]
     end
@@ -15,9 +15,10 @@ flowchart TB
         B3["LLMBidder<br/>prompt + histórico<br/>saída estruturada + guardrails"]
     end
 
-    P["Pregoeiro<br/>negociação · diligência<br/>habilitação · convocação do próximo"]
-    CT["Controle<br/>regras sobre a ata<br/>alertas com evidência · replay"]
-    LLM["LLMClient<br/>Agno (Anthropic/OpenAI/Ollama)<br/>Mock · Scripted · Cache"]
+    P["Pregoeiro (BDI)<br/>negociação · diligência · habilitação<br/>convocação do próximo · decisão de recursos"]
+    CT["Controle (BDI)<br/>regras como planos · suspeita e investigação<br/>alertas com evidência · replay"]
+    EXP["experiments/<br/>run.py (YAML, números aleatórios comuns)<br/>analyze.py (IC 95%, comparações pareadas)"]
+    LLM["LLMClient<br/>Agno (Anthropic/OpenAI/Ollama)<br/>Mock · cache em disco · teto e medidor de uso"]
 
     T -- "tender_notice · phase_change · leaderboard<br/>tender_result · ranking (só Pregoeiro)<br/>bid/act_rejected (privados)" --> BUS
     BIDDERS -- "propostas (seladas: só o ambiente lê)<br/>respostas de julgamento (privadas)" --> BUS
@@ -30,3 +31,4 @@ flowchart TB
     B3 <--> LLM
     N -. "custos · documentos" .-> BIDDERS
     C -.-> T
+    EXP -. "monta temporadas" .-> N

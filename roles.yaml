@@ -1,0 +1,35 @@
+# Papéis do BidSim (CP2). O ambiente não é agente: aplica regras, prazos e aritmética.
+
+ambiente:
+  tipo: ambiente (máquina de estados determinística)
+  codigo: src/env/tender.py, src/env/event_bus.py, src/runner.py (natureza)
+  responsabilidades:
+    - publicar edital, fases, placar e resultado; mudar de fase (exclusivo)
+    - validar lances e atos (autenticidade, certame, fase, tick, papel, credenciamento, protocolo)
+    - classificar pela regra de menor preço; adjudicar ao habilitado; abrir e encerrar recurso
+    - moderar o canal entre licitantes; anonimizar o placar se o edital mandar
+    - registrar tudo na ata
+
+licitante:
+  tipo: agente (reativo | BDI | LLM)
+  codigo: src/agents/base_bidder.py, bidder.py, bdi_bidder.py, llm_bidder.py
+  objetivo: maximizar o lucro real acumulado na temporada
+  percebe: edital, fases, placar (identificado ou anônimo), rejeições próprias, atos do Pregoeiro dirigidos a ele, resultado, canal; custo estimado próprio; custo real se vencer
+  age: propor, cobrir, lance final, abster-se, desistir, aceitar/contrapropor/recusar, justificar custo, entregar documentos, recorrer, contrarrazoar, escrever no canal
+  nao_pode: ler propostas seladas, a classificação ou o valor sigiloso; mudar de fase; publicar em nome de outro
+
+pregoeiro:
+  tipo: agente BDI (planos normativos determinísticos)
+  codigo: src/agents/pregoeiro.py
+  objetivo: concluir o certame na legalidade com a proposta mais vantajosa aceitável e habilitada
+  percebe: classificação, preços, valor de referência (mesmo sigiloso), limiar, respostas, recursos
+  age: negociar, diligenciar, aceitar/desclassificar, convocar, habilitar/inabilitar, sanear (se a política permitir), declarar fracasso, decidir recursos
+  nao_pode: mudar de fase, dar lance, escolher vencedor fora da ordem de classificação, adjudicar acima da referência
+
+controle:
+  tipo: agente BDI (regras de auditoria como planos; crença de suspeita por agente)
+  codigo: src/agents/controle.py
+  objetivo: detectar irregularidades com evidência
+  percebe: só a ata de auditoria (com rationale); não vê custos nem gabarito
+  age: emitir alertas (tipo, gravidade, regra, evidência, recomendação), concluir auditoria, abrir investigação interna
+  nao_pode: alterar o resultado; escrever no canal; agir antes da fase de controle

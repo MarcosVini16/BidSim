@@ -31,6 +31,12 @@ prompt**: no barramento (autoria e permissões) e no ambiente (triagem e protoco
 | Resposta fora do protocolo, contraproposta que sobe o preço, aceite por outro preço, resposta atrasada | `ConversationTracker` + regras de conteúdo | `test_bidder_cannot_answer_a_negotiation_that_was_not_opened`, `test_counter_offer_cannot_raise_price...`, `test_reply_after_deadline_is_rejected` |
 | LLM devolve NaN, texto, ação inexistente; provedor cai | schema (`LLMDecision`, `LLMNegotiation`, `allow_inf_nan=False`) + guardrails + ação segura | `tests/agents/test_llm_bidder.py`, `test_llm_provider_outage_gives_safe_actions` |
 | Agente com bug levanta exceção | Runner isola o agente no certame; `agent_failure` na ata | `test_crashing_agent_is_isolated_and_logged` |
+| Licitante lê o canal bruto, ou fala com o canal fechado ou acima do limite | canal moderado: `forum` só o ambiente lê; `forum_post` só sai se o edital abrir e o limite permitir | `test_bidder_cannot_read_raw_channel`, `test_channel_closed_rejects_messages_and_nobody_receives_them`, `test_channel_relays_with_limit_and_pseudonym` |
+| Coordenação pelo canal | toda mensagem fica na ata; regra `comunicacao_sensivel` do Controle; nenhum prompt menciona acordo | `test_controle_flags_sensitive_messages_only` |
+| Licitante descobre a identidade dos rivais no placar anônimo | pseudônimo por certame, entregue só ao próprio licitante | `test_anonymous_board_uses_private_pseudonyms_and_result_reveals_ids`, `test_pseudonym_is_private` |
+| Lance final acima do próprio lance, fora da margem, duplicado | triagem da etapa fechada | `test_final_bid_rules` |
+| Recurso abusivo (do vencedor, fora do prazo, fundamento incabível, efeito trocado) | ambiente recusa; Controle sinaliza recurso protelatório na temporada | `test_appeal_rules_winner_ground_and_deadline`, `test_granted_effect_must_match_ground` |
+| Gasto de API descontrolado | teto de chamadas (`MeteredLLMClient`) com ação segura; cache em disco | `test_llm_budget_exhaustion_degrades_to_safe_actions` |
 | Controle acusa sem base | alerta exige evidência existente na ata; regra de rodízio exige ciclo regular **e** ausência de disputa | `test_alert_requires_evidence`, `test_legitimate_rotation_from_capacity_is_not_flagged` |
 
 ## Observabilidade

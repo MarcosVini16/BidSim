@@ -31,6 +31,19 @@ julgamento:
     definicao: atos obrigatórios ausentes quando o julgamento esgota o prazo
     fonte: tender_result.atos_nao_praticados
 
+recurso_e_canal:
+  recursos_por_certame:
+    definicao: intenções de recurso por certame
+    fonte: tender_result.appeals
+  taxa_de_provimento:
+    definicao: recursos providos / recursos com decisão
+  chance_acreditada_de_provimento:
+    definicao: BDIBidder.appeal_success por fundamento (crença aprendida)
+  mensagens_no_canal:
+    definicao: forum_post por certame
+  mensagens_sensiveis:
+    definicao: alertas comunicacao_sensivel por certame
+
 deteccao:
   precisao:
     definicao: alertas em cenários com irregularidade plantada / todos os alertas

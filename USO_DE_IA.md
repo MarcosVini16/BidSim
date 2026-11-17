@@ -22,6 +22,23 @@
 | Evidências | `experiments/dsm3_evidencias.py`, `experiments/figuras.py`, `results/` | _preencher_ |
 | Documentação | `README.md`, `docs/protocolo.md`, `formal_model.md`, `threat_model.md`, `CHECKPOINTS.md`, `metrics.yaml` | _preencher_ |
 
+### Segunda sessão (17/11/2026): fechamento do código para o DSM4
+
+| Parte | Contribuição da IA | Revisão / decisão do autor |
+|---|---|---|
+| Modo aberto-fechado (encerramento aleatório, lance final até 10%) e placar anônimo | Implementação no `Tender` e nos três licitantes; fechado puro rebaixado a contrafactual após verificar o art. 56, §1º | _preencher_ |
+| Recurso (intenção, razões, contrarrazões, decisão, reabertura) | Protocolo `recurso`, regras no ambiente, decisão nos licitantes (BDI por valor esperado, LLM por saída estruturada) | _preencher_ |
+| Pregoeiro e Controle como BDI explícito | Reescrita com desejos, intenções, reconsideração e bibliotecas de planos; saneamento como política; suspeita e investigação no Controle | _preencher_ |
+| Canal entre licitantes | Canal moderado pelo ambiente, prompt neutro, regra de comunicação sensível | _preencher_ |
+| Crenças do BDI | Separação piso × lance típico, dispersão, desistência antecipada com incerteza | _preencher_ |
+| Infraestrutura experimental | Runner YAML com números aleatórios comuns, análise pareada, cache em disco, teto e medidor do LLM, `scripts/validar_llm.py` | _preencher_ |
+| Testes e documentação | 37 testes novos; `requirements.md`, `roles.yaml`, `experimentos.md`; protocolo, modelo formal, threat model e README atualizados | _preencher_ |
+
+Defeitos encontrados durante a sessão, todos cobertos por teste: o recurso provido reabria o
+julgamento, mas o Pregoeiro inabilitava de novo pela mesma pendência; o licitante reativo
+tentava lance comum na etapa fechada; a primeira versão do invariante não aceitava evidências
+de regras de temporada novas.
+
 ### Correções e decisões durante a sessão
 
 - **Correções do DSM2 refeitas.** As correções de validação de lances e permissões do
@@ -40,7 +57,7 @@
 
 ### Verificação
 
-- `uv run pytest`: 144 aprovados, 1 pulado (Agno não instalado no ambiente da sessão).
+- `uv run pytest`: 183 aprovados, 1 pulado (Agno não instalado no ambiente da sessão).
 - `uv run python -m experiments.dsm3_evidencias` e `experiments.figuras` regeneram `results/`.
 - **Não verificado nesta sessão**: chamada real à API da Anthropic (sem chave no ambiente).
 

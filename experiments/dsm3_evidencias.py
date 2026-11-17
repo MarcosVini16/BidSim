@@ -20,20 +20,20 @@ import statistics
 from collections import defaultdict
 from pathlib import Path
 
-from src.bidsim import build_demo
 from src.runner import MarketConfig
-from tests.scenarios import capacity_rotation, colluders
+from tests.scenarios import capacity_rotation, colluders, default
 
 OUT = Path(__file__).resolve().parent.parent / "results"
 
 CONFIGS = {
-    "A_aberto": dict(mode="aberto", confidential=False, market=dict(cost_model="uniforme")),
-    "B_fechado": dict(mode="fechado", confidential=False, market=dict(cost_model="uniforme")),
-    "C_fechado_incerto_sigiloso": dict(mode="fechado", confidential=True,
-                                       market=dict(cost_model="uniforme", estimate_noise=0.06, estimate_bias=-0.04,
-                                                   doc_failure_prob=0.1)),
-    "D_capacidade": "capacity",  # 3 licitantes de custo parecido; vencer encarece os próximos 2 certames
-    "E_conluio_plantado": "colluders",  # gabarito do Controle (licitantes roteirizados, só em tests/)
+    "A_aberto": dict(mode="aberto", market=dict(cost_model="uniforme")),
+    "B_aberto_fechado": dict(mode="aberto_fechado", market=dict(cost_model="uniforme")),
+    "C_fechado_contrafactual": dict(mode="fechado", market=dict(cost_model="uniforme")),
+    "D_completo": dict(mode="aberto_fechado", confidential=True, anonymous=True, channel=True,
+                       market=dict(cost_model="uniforme", estimate_noise=0.06, estimate_bias=-0.04,
+                                   doc_failure_prob=0.2, doc_sanable_share=0.6)),
+    "E_capacidade": "capacity",  # 3 licitantes de custo parecido; vencer encarece os próximos 2 certames
+    "F_conluio_plantado": "colluders",  # gabarito do Controle (licitantes roteirizados, só em tests/)
 }
 
 
@@ -43,8 +43,9 @@ def build(name, seed, n):
         return capacity_rotation(n=n, seed=seed)[0]
     if spec == "colluders":
         return colluders(n=n, seed=seed)[0]
-    runner, _ = build_demo(n, seed, "mock", None, False, mode=spec["mode"], confidential=spec["confidential"],
-                           market=MarketConfig(**spec["market"]))
+    runner, _ = default(n=n, seed=seed, mode=spec["mode"], confidential=spec.get("confidential", False),
+                        anonymous=spec.get("anonymous", False), channel=spec.get("channel", False),
+                        market=MarketConfig(**spec["market"]))
     return runner
 
 
@@ -70,6 +71,8 @@ def run(n_tenders: int, seeds: int):
                     "n_participants": len(r["participants"]), "negotiated": int(bool(r["negotiated"])),
                     "price_cut_by_negotiation": round(r["price_after_dispute"] - r["price"], 2) if w is not None else "",
                     "n_disqualified": len(r["disqualified"]), "n_inhabilitated": len(r["inhabilitated"]),
+                    "n_appeals": len(r.get("appeals", [])),
+                    "n_appeals_granted": sum(a["outcome"] == "provido" for a in r.get("appeals", [])),
                     "alerts": ";".join(a["tipo"] for a in r.get("alerts", [])),
                 })
                 for e in hist:
@@ -98,7 +101,7 @@ def summary(tender_rows) -> str:
     for r in tender_rows:
         by[r["config"]].append(r)
     lines = ["| Configuração | Certames | Eficiência alocativa | Deságio médio (%) | Lucro real < 0 | Negociação reduziu preço | "
-             "Desclassif./inabilit. | Alertas (tipos) |", "| --- | --- | --- | --- | --- | --- | --- | --- |"]
+             "Desclassif./inabilit. | Recursos (providos) | Alertas (tipos) |", "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
     for name, rows in by.items():
         adj = [r for r in rows if r["winner"] not in (None, "")]
         per_seed = defaultdict(list)
@@ -115,7 +118,9 @@ def summary(tender_rows) -> str:
             for t in filter(None, r["alerts"].split(";")):
                 kinds[t] += 1
         alerts = ", ".join(f"{k} ({v})" for k, v in sorted(kinds.items())) or "nenhum"
-        lines.append(f"| {name} | {len(rows)} | {eff} | {des:.1f} | {loss:.0%} | {cut:.0%} | {elim} | {alerts} |")
+        apl = sum(r["n_appeals"] for r in rows)
+        apg = sum(r["n_appeals_granted"] for r in rows)
+        lines.append(f"| {name} | {len(rows)} | {eff} | {des:.1f} | {loss:.0%} | {cut:.0%} | {elim} | {apl} ({apg}) | {alerts} |")
     return "\n".join(lines)
 
 

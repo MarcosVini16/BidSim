@@ -17,8 +17,9 @@ RES = Path(__file__).resolve().parent.parent / "results"
 # Paleta categórica validada (ordem fixa): azul, laranja, água. Identidade também por marcador.
 KIND_STYLE = {"reativo": ("#2a78d6", "o", "Reativo"), "bdi": ("#eb6834", "s", "BDI"), "llm": ("#1baf7a", "^", "LLM (mock)")}
 INK, MUTED, GRID = "#1f1f1e", "#6b6a63", "#e6e5df"
-LABELS = {"A_aberto": "A · aberto", "B_fechado": "B · fechado", "C_fechado_incerto_sigiloso": "C · fechado,\ncusto incerto,\nsigiloso",
-          "D_capacidade": "D · aberto,\ncapacidade", "E_conluio_plantado": "E · conluio\nplantado"}
+LABELS = {"A_aberto": "A · aberto", "B_aberto_fechado": "B · aberto-\nfechado", "C_fechado_contrafactual": "C · fechado\n(contrafactual)",
+          "D_completo": "D · aberto-fechado,\nincerto, sigiloso,\nanônimo, canal",
+          "E_capacidade": "E · aberto,\ncapacidade", "F_conluio_plantado": "F · conluio\nplantado"}
 
 
 def load(name):
@@ -50,7 +51,7 @@ def fig_efficiency(tenders):
         effs = [100 * sum(v) / len(v) for v in per[c].values()]
         means.append(statistics.mean(effs))
         sds.append(statistics.pstdev(effs))
-    fig, ax = plt.subplots(figsize=(7.5, 4))
+    fig, ax = plt.subplots(figsize=(8.5, 4.2))
     x = range(len(configs))
     ax.errorbar(x, means, yerr=sds, fmt="o", color="#2a78d6", ecolor="#2a78d6", elinewidth=2, capsize=0, markersize=8)
     for i, m in zip(x, means):
@@ -58,7 +59,7 @@ def fig_efficiency(tenders):
     ax.set_xticks(list(x), [LABELS[c] for c in configs], fontsize=8.5)
     ax.set_ylim(0, 105)
     ax.set_ylabel("% de certames vencidos pelo\nlicitante de menor custo real", fontsize=9, color=MUTED)
-    style(ax, "Com envelope fechado, a estratégia decide o vencedor",
+    style(ax, "Com lance fechado, a estratégia decide o vencedor",
           "Eficiência alocativa · ponto = média de 10 sementes (30 certames cada), barra = ±1 desvio-padrão")
     fig.tight_layout()
     fig.savefig(RES / "fig_eficiencia.png", dpi=160)
@@ -66,7 +67,7 @@ def fig_efficiency(tenders):
 
 
 def fig_sealed_bids(bids):
-    rows = [b for b in bids if b["config"] == "B_fechado"]
+    rows = [b for b in bids if b["config"] == "C_fechado_contrafactual"]
     fig, ax = plt.subplots(figsize=(7.5, 4.6))
     for kind, (color, marker, label) in KIND_STYLE.items():
         pts = [(float(b["true_cost"]), float(b["proposal"])) for b in rows if b["kind"] == kind]
@@ -81,14 +82,14 @@ def fig_sealed_bids(bids):
     ax.set_ylabel("proposta selada", fontsize=9, color=MUTED)
     ax.legend(frameon=False, fontsize=9, loc="upper left")
     style(ax, "No modo fechado, cada tipo embute uma margem diferente",
-          "Configuração B · 10 sementes × 30 certames · teto = valor de referência público (1000)")
+          "Configuração C (fechado puro, contrafactual) · 10 sementes × 30 certames · teto = referência pública (1000)")
     fig.tight_layout()
     fig.savefig(RES / "fig_fechado_lances.png", dpi=160)
     plt.close(fig)
 
 
 def fig_markup(bids):
-    rows = [b for b in bids if b["config"] == "C_fechado_incerto_sigiloso"]
+    rows = [b for b in bids if b["config"] == "D_completo"]
     acc = defaultdict(lambda: defaultdict(list))
     for b in rows:
         acc[b["kind"]][int(b["tender"])].append(100 * float(b["markup_on_estimate"]))
@@ -108,7 +109,7 @@ def fig_markup(bids):
     ax.set_xlabel("certame da temporada", fontsize=9, color=MUTED)
     ax.set_ylabel("margem da proposta sobre\no custo estimado (%)", fontsize=9, color=MUTED)
     style(ax, "O BDI ajusta a margem ao longo da temporada; o reativo não",
-          "Configuração C (fechado, custo incerto, valor sigiloso) · média de 10 sementes por certame")
+          "Configuração D (aberto-fechado, custo incerto, sigiloso, anônimo, canal) · média de 10 sementes")
     fig.tight_layout()
     fig.savefig(RES / "fig_margens.png", dpi=160)
     plt.close(fig)
@@ -118,8 +119,8 @@ def fig_rotation(tenders):
     fig, axes = plt.subplots(2, 1, figsize=(7.5, 3.8), sharex=True)
     colors = {"1": "#2a78d6", "2": "#eb6834", "3": "#1baf7a"}
     markers = {"1": "o", "2": "s", "3": "^"}
-    for ax, cfg, title in [(axes[0], "D_capacidade", "D · capacidade limitada: alterna, mas todos disputam → sem alerta"),
-                           (axes[1], "E_conluio_plantado", "E · conluio plantado: ciclo regular sem disputa → alerta de rodízio")]:
+    for ax, cfg, title in [(axes[0], "E_capacidade", "E · capacidade limitada: alterna, mas todos disputam → sem alerta"),
+                           (axes[1], "F_conluio_plantado", "F · conluio plantado: ciclo regular sem disputa → alerta de rodízio")]:
         rows = [r for r in tenders if r["config"] == cfg and r["seed"] == "0"]
         for r in rows:
             w = r["winner"]

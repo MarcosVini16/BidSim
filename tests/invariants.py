@@ -22,7 +22,7 @@ def replay_conversations(events, reply_ticks: int) -> dict[str, str]:
     """Reaplica todos os atos de julgamento por conversa; aplica timeouts como o ambiente."""
     states: dict[str, tuple[str, str, int]] = {}  # conv -> (protocolo, estado, último tick)
     for e in events:
-        if e.topic != "judgement" and e.action not in ("habilitate", "inhabilitate"):
+        if e.topic not in ("judgement", "appeal") and e.action not in ("habilitate", "inhabilitate"):
             continue
         cid = e.conversation_id
         if not cid:
