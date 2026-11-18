@@ -249,8 +249,8 @@ endereçados a eles. Conhecem só o **custo estimado** próprio; o real aparece 
 
 ## Testes
 
-`uv run pytest` na versão entregue: **183 aprovados, 1 pulado** (o teste do cliente Agno real
-é pulado sem a dependência `agno`).
+`uv run pytest` na versão entregue: **184 aprovados** (com 1 deles precisando 
+habilitar chave API para LLM - se não, é pulado).
 
 | Grupo (`-m`) | Aprovados | O que protege |
 | --- | --- | --- |
@@ -330,9 +330,5 @@ scripts/   validar_llm.py · empacotar.sh
   dos resultados. O resultado identifica os licitantes, como a ata real.
 - **Controle**: as regras de texto do canal são palavras-chave e números, não interpretação
   semântica.
-- **LLM**: os resultados usam o mock. A execução com modelo real ainda não foi feita neste
-  repositório (use `scripts/validar_llm.py`).
-
-## Entrega
-
-`./scripts/empacotar.sh` gera o ZIP só com arquivos versionados (sem `.venv`, caches ou logs).
+- **LLM**: os resultados usam o mock. Experimentações mais profundas com LLM 
+  real serão abordadadas no DSM4.
