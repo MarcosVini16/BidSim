@@ -75,6 +75,9 @@ o mecanismo de recurso fosse criado e que houvesse um modelo de disputa
 aberto-fechado, assim como correção de erros encontrados no código produzido 
 durante a primeira sessão.
 
+Por fim, o Claude também foi usado para uniformizar a nomeação de 
+classes, variáveis e funções o código em um único idioma, na língua inglesa.
+
 O código final foi revisado pelo autor e julgado como 
 suficiente e satisfatório para a entrega do DSM3.
 ---
