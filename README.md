@@ -45,21 +45,62 @@ temporada e dá IC 95% e comparações pareadas (bootstrap e permutação). Guia
 
 ### Licitante LLM
 
-Usa a API da Anthropic via [Agno](https://docs.agno.com) quando encontra a chave. Sem chave,
-usa o `MockLLMClient` (sem rede): ele só imita respostas e **não** vale como resultado sobre LLMs.
+Usa a API da Anthropic via [Agno](https://docs.agno.com). Sem modelo configurado, usa o
+`MockLLMClient` (sem rede): ele só imita respostas e **não** vale como resultado sobre LLMs.
+
+#### Simulação com o LLM real
 
 ```bash
 uv sync --extra llm
 export ANTHROPIC_API_KEY=sk-ant-...
-uv run python scripts/validar_llm.py --llm anthropic:claude-haiku-5-5 \
-    --preco-entrada <US$/MTok> --preco-saida <US$/MTok> --experimento experiments/exemplo.yaml
+uv run python -m src.runner --tenders 3 --llm anthropic:claude-haiku-5-5
+uv run python -m src.runner --tenders 3 --llm anthropic:claude-haiku-5-5 --mode aberto_fechado --sigiloso --canal
+```
+
+Com `ANTHROPIC_API_KEY` exportada e sem `--llm`, o runner **já usa a Anthropic** (modelo
+padrão `claude-haiku-5-5`, ou o de `BIDSIM_ANTHROPIC_MODEL`). Para forçar o mock, use
+`--llm mock`. Também funcionam `--llm openai:gpt-4o-mini` (com `OPENAI_API_KEY`) e
+`--llm ollama:llama3.2` (local).
+
+> **Atenção ao consumo de tokens.** O licitante LLM consulta o modelo:
+> - na proposta;
+> - a cada mudança do placar em que não está na liderança;
+> - no lance final;
+> - na negociação;
+> - quando avalia um recurso;
+> - mais uma vez por certame com `--reflect`.
+>
+> Com o mock, isso deu cerca de **9 chamadas por certame** por licitante LLM, e o prompt
+> cresce com o histórico. Uma temporada de 30 certames passa de 250 chamadas. Comece com
+> `--tenders 3` e confira o consumo no console da Anthropic.
+
+Duas proteções valem por padrão no runner:
+
+- **Teto de chamadas** (`--llm-max-chamadas`, padrão 300): acima dele, o licitante cai na
+  ação segura e o motivo fica na ata.
+- **Cache em disco** (`--llm-cache`, padrão `results/llm_cache.json`): repetir a mesma
+  execução reaproveita as respostas e não gasta chamadas. Para desligar, use `--llm-cache ''`.
+
+Ao final, o runner mostra quantas chamadas foram ao provedor e quantos tokens foram usados.
+
+#### Validação e estimativa de custo
+
+```bash
+uv run python scripts/validar_llm.py --llm anthropic:claude-haiku-5-5 --experimento experiments/exemplo.yaml
 ```
 
 O script roda poucos certames nos dois modos legais, mostra cada decisão e os ajustes dos
-guardrails, mede chamadas e tokens e projeta o custo do experimento. Com provedor real, o
-cliente usa cache em disco (`llm_cache` no YAML), para que repetir uma execução não gaste
-chamadas, e um teto de chamadas (`llm_max_calls`). Se o teto for atingido, o licitante cai na
-ação segura e o motivo fica na ata.
+guardrails, mede chamadas e tokens e projeta quantas chamadas o experimento vai fazer. Para
+ter também a estimativa em dólares, passe os preços atuais do modelo, em US$ por milhão de
+tokens (confira na página de preços do provedor):
+
+```bash
+uv run python scripts/validar_llm.py --llm anthropic:claude-haiku-5-5 --experimento experiments/exemplo.yaml \
+    --preco-entrada 1.0 --preco-saida 5.0   # exemplo: troque pelos preços atuais do modelo
+```
+
+Nos experimentos, as mesmas proteções aparecem no YAML: `llm_cache` (cache em disco) e
+`llm_max_calls` (teto por temporada).
 
 ### Evidências de comportamento coletivo (DSM3)
 

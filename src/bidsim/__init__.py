@@ -89,7 +89,11 @@ def main() -> None:
     parser.add_argument("--vies-estimativa", type=float, default=0.0, help="viés médio do estimador (ex.: -0.05 = subestima 5%%)")
     parser.add_argument("--capacidade", type=float, default=0.0, help="aumento de custo após vencer (fração), por 2 certames")
     parser.add_argument("--falha-docs", type=float, default=0.0, help="probabilidade de documentação incompleta")
-    parser.add_argument("--reflect", action="store_true", help="LLM escreve uma lição ao fim de cada certame")
+    parser.add_argument("--reflect", action="store_true", help="LLM escreve uma lição ao fim de cada certame (mais chamadas)")
+    parser.add_argument("--llm-max-chamadas", type=int, default=300,
+                        help="teto de chamadas ao provedor real nesta execução (padrão 300); acima disso, ação segura")
+    parser.add_argument("--llm-cache", default="results/llm_cache.json",
+                        help="cache em disco das respostas do provedor real ('' desliga)")
     parser.add_argument("--log", default=None, help="caminho da ata JSONL (padrão: logs/ata_<data>.jsonl)")
     args = parser.parse_args()
 
@@ -103,9 +107,13 @@ def main() -> None:
     config = TenderConfig(dispute_mode=args.mode, confidential_benchmark=args.sigiloso,
                           judgement_mode="regra" if args.sem_pregoeiro else "pregoeiro", anonymous_board=args.anonimo,
                           communication_channel=args.canal, appeals=not args.sem_recurso)
+    from src.agents.llm_client import find_meter, make_llm_client
+
+    client = make_llm_client(args.llm, seed=args.seed, cache_path=args.llm_cache or None,
+                             max_calls=args.llm_max_chamadas)
     runner, agents = build_demo(args.tenders, args.seed, args.llm, log_path, args.reflect, mode=args.mode,
                                 judgement=config.judgement_mode, with_controle=not args.sem_controle, market=market,
-                                config=config, pregoeiro_params={"sanear": args.sanear})
+                                config=config, pregoeiro_params={"sanear": args.sanear}, llm_client=client)
 
     llm = [a for a in agents if a.kind == "llm"]
     if llm:
@@ -139,6 +147,13 @@ def main() -> None:
         by_kind[a.kind][1] += a.profit
     for k, (w, p) in by_kind.items():
         print(f"  [{k}] vitórias={w} lucro={p:.2f}")
+    meter = find_meter(client)
+    if meter is not None and client.model_name != "mock":
+        u = meter.usage
+        refused = f"; {u['refused']} recusadas pelo teto" if u["refused"] else ""
+        estimated = " (estimados)" if u["estimated"] else ""
+        print(f"\nLLM ({client.model_name}): {u['calls']} chamadas ao provedor, {getattr(client, 'hits', 0)} do cache; "
+              f"tokens entrada={u['input_tokens']} saída={u['output_tokens']}{estimated}{refused}")
     if runner.failures:
         print(f"\nFalhas de agente isoladas: {len(runner.failures)}")
     print(f"\nAta gravada em {log_path} ({len(runner.event_bus.history)} eventos)")

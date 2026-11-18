@@ -15,8 +15,9 @@ Com LLM real, antes de tudo:
 
 ```bash
 uv sync --extra llm && export ANTHROPIC_API_KEY=...
-uv run python scripts/validar_llm.py --llm anthropic:claude-haiku-5-5 \
-    --preco-entrada <US$/MTok> --preco-saida <US$/MTok> --experimento experiments/meu_experimento.yaml
+uv run python scripts/validar_llm.py --llm anthropic:claude-haiku-5-5 --experimento experiments/meu_experimento.yaml
+# com estimativa em dólares: acrescente os preços atuais do modelo (US$ por milhão de tokens), ex.:
+#   --preco-entrada 1.0 --preco-saida 5.0
 ```
 
 O script roda poucos certames, mostra cada decisão do LLM e os ajustes dos guardrails, mede

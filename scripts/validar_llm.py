@@ -2,8 +2,9 @@
 
     export ANTHROPIC_API_KEY=sk-ant-...
     uv sync --extra llm
-    uv run python scripts/validar_llm.py --llm anthropic:claude-haiku-5-5 \\
-        --preco-entrada 1.0 --preco-saida 5.0 --experimento experiments/exemplo.yaml
+    uv run python scripts/validar_llm.py --llm anthropic:claude-haiku-5-5 --experimento experiments/exemplo.yaml
+    # opcional, para estimar em dólares (troque pelos preços atuais do modelo, US$ por milhão de tokens):
+    #   --preco-entrada 1.0 --preco-saida 5.0
 
 Roda 2 certames em cada modo legal (aberto e aberto-fechado), com valor sigiloso, canal
 aberto e recurso, usando cache em disco e um teto de chamadas. Mostra cada decisão do LLM
