@@ -8,14 +8,14 @@ F = funcional, N = não funcional, P = de pesquisa (o que os experimentos do DSM
 | F1 | Simular uma temporada de pregões eletrônicos com os mesmos agentes, que persistem e aprendem entre certames | `src/runner.py` | `tests/test_runner.py`, `tests/e2e/` |
 | F2 | Modos de disputa aberto e aberto-fechado (IN 73/2022); fechado puro só como contrafactual | `Tender` | `tests/env/test_tender_mechanisms.py` |
 | F3 | Valor de referência público ou sigiloso (art. 24) | `TenderConfig.confidential_benchmark` | `test_confidential_benchmark_is_hidden_and_bids_above_it_are_accepted` |
-| F4 | Julgamento pelo Pregoeiro: negociação (art. 61), diligência de exequibilidade, habilitação, convocação do próximo, fracasso | `src/agents/pregoeiro.py` | `tests/agents/test_pregoeiro.py` |
+| F4 | Julgamento pelo Pregoeiro: negociação (art. 61), diligência de exequibilidade, habilitação, convocação do próximo, fracasso | `src/agents/auctioneer.py` | `tests/agents/test_pregoeiro.py` |
 | F5 | Recurso contra o resultado declarado (art. 165), com reabertura do julgamento se provido | `Tender._on_appeal`, Pregoeiro, licitantes | `tests/env/test_tender_mechanisms.py` |
-| F6 | Auditoria pelo Controle a partir só da ata, com alertas fundamentados e reexecutável | `src/agents/controle.py` | `tests/agents/test_controle.py`, `test_dsm3_agents.py` |
+| F6 | Auditoria pelo Controle a partir só da ata, com alertas fundamentados e reexecutável | `src/agents/auditor.py` | `tests/agents/test_controle.py`, `test_dsm3_agents.py` |
 | F7 | Licitantes reativo, BDI e LLM com a mesma percepção | `src/agents/` | `tests/agents/` |
 | F8 | Canal opcional de mensagens entre licitantes, moderado e registrado | `Tender._on_forum` | `test_channel_*` |
 | F9 | Placar opcionalmente anônimo (pseudônimo por certame) | `TenderConfig.anonymous_board` | `test_anonymous_board_*` |
 | F10 | Custos reais, estimados (incertos), capacidade e situação documental sorteados pela natureza | `MarketConfig`, `Runner._nature` | `tests/e2e/test_experiments.py` |
-| N1 | Só o ambiente muda de fase; nenhum agente coordena | `Tender._change_phase`, catálogo de atos | `test_pregoeiro_never_publishes_phase_changes`, adversariais |
+| N1 | Só o ambiente muda de fase; nenhum agente coordena | `Tender._change_phase`, catálogo de atos | `test_auctioneer_never_publishes_phase_changes`, adversariais |
 | N2 | Comunicação tipada: todo ato tem catálogo, papel autorizado, schema e finalidade | `src/models/acts.py`, `EventBus` | `tests/env/test_event_bus.py`, adversariais |
 | N3 | Protocolos executáveis; ato fora de ordem é rejeitado | `protocols.yaml`, `src/protocol.py` | `tests/protocol/` |
 | N4 | Sigilo: propostas, lances finais, classificação e pseudônimos só para quem pode ver | `READ_POLICY` | `tests/adversarial/` |

@@ -1,10 +1,10 @@
 """Cenários nomeados e reprodutíveis (semente fixa), usados pelos testes e2e e de falha."""
 
+from src.agents.auctioneer import Auctioneer
+from src.agents.auditor import Auditor
 from src.agents.bdi_bidder import BDIBidder
 from src.agents.bidder import Bidder
-from src.agents.controle import Controle
-from src.agents.pregoeiro import Pregoeiro
-from src.bidsim import CONTROLE_ID, PREGOEIRO_ID, build_demo
+from src.bidsim import AUCTIONEER_ID, AUDITOR_ID, build_demo
 from src.env.tender import TenderConfig
 from src.runner import MarketConfig, Runner
 from tests.doubles import ScriptedColluder
@@ -14,13 +14,13 @@ def default(n=6, seed=11, channel=False, anonymous=False, appeals=True, **kw):
     """Temporada padrão (2 reativos, 2 BDI, 1 LLM mock + Pregoeiro + Controle)."""
     if kw.get("config") is None:
         kw["config"] = TenderConfig(dispute_mode=kw.get("mode", "aberto"), confidential_benchmark=kw.get("confidential", False),
-                                    judgement_mode=kw.get("judgement", "pregoeiro"), communication_channel=channel,
+                                    judgement_mode=kw.get("judgement", "auctioneer"), communication_channel=channel,
                                     anonymous_board=anonymous, appeals=appeals)
     runner, bidders = build_demo(n, seed, "mock", None, False, **kw)
     return runner, bidders
 
 
-def custom(bidders_spec, n, seed=5, market=None, controle=True, pregoeiro=True, log_path=None, **cfg):
+def custom(bidders_spec, n, seed=5, market=None, auditor=True, auctioneer=True, log_path=None, **cfg):
     """``bidders_spec``: lista de (classe, custo) ou fábrica ``f(bus) -> agente``."""
     cfg.setdefault("benchmark_price", 1000.0)
     runner = Runner(n_tenders=n, config=TenderConfig(**cfg), seed=seed, market=market or MarketConfig(), log_path=log_path)
@@ -32,10 +32,10 @@ def custom(bidders_spec, n, seed=5, market=None, controle=True, pregoeiro=True, 
         else:
             cls, cost = spec
             agents.append(cls(i, cost, 0.25, 0.05, bus))
-    if pregoeiro:
-        agents.append(Pregoeiro(PREGOEIRO_ID, bus))
-    if controle:
-        agents.append(Controle(CONTROLE_ID, bus))
+    if auctioneer:
+        agents.append(Auctioneer(AUCTIONEER_ID, bus))
+    if auditor:
+        agents.append(Auditor(AUDITOR_ID, bus))
     for a in agents:
         runner.register_agent(a)
     return runner, agents

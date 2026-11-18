@@ -16,7 +16,7 @@ def test_bid_validation_rules():
 
 
 def test_full_tender_lifecycle_with_rule_judgement():
-    env = Env(judgement_mode="regra")
+    env = Env(judgement_mode="rule")
     env.bid(1, 950)
     env.bid(2, 900)
     env.step()
@@ -31,7 +31,7 @@ def test_full_tender_lifecycle_with_rule_judgement():
 
     env.run_to(Phase.CLOSED)
     r = env.tender.result
-    assert (r["winner"], r["price"], r["desagio_pct"]) == (1, 890, 11.0)
+    assert (r["winner"], r["price"], r["discount_pct"]) == (1, 890, 11.0)
     assert r["audited"] is False  # sem Controle: prazo de controle esgotado
 
 
@@ -43,7 +43,7 @@ def test_deserted_tender_when_no_proposals():
 
 
 def test_sealed_mode_skips_dispute():
-    env = Env(dispute_mode="fechado", judgement_mode="regra")
+    env = Env(dispute_mode="fechado", judgement_mode="rule")
     env.bid(1, 950)
     env.bid(2, 900)
     env.step()
@@ -52,7 +52,7 @@ def test_sealed_mode_skips_dispute():
 
 
 def test_confidential_benchmark_is_hidden_and_bids_above_it_are_accepted():
-    env = Env(confidential_benchmark=True, judgement_mode="regra")
+    env = Env(confidential_benchmark=True, judgement_mode="rule")
     notice = next(e for e in env.bus.history if e.action == "tender_notice")
     assert notice.content.benchmark_price is None
     env.bid(1, 1100)
@@ -60,11 +60,11 @@ def test_confidential_benchmark_is_hidden_and_bids_above_it_are_accepted():
     assert env.tender.leaderboard == {1: 1100}
 
 
-def test_without_pregoeiro_judgement_times_out_with_flaws():
+def test_without_auctioneer_judgement_times_out_with_flaws():
     env = Env()
     env.bid(1, 900)
     env.bid(2, 950)
     env.run_to(Phase.CLOSED)
     r = env.tender.result
     assert r["status"] == "adjudicado_com_vicio"
-    assert set(r["atos_nao_praticados"]) >= {"negociacao", "habilitacao"}
+    assert set(r["missing_acts"]) >= {"negociacao", "habilitacao"}

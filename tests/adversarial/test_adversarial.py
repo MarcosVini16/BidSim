@@ -43,7 +43,7 @@ def test_no_bidder_ever_receives_a_sealed_proposal():
     ("ranking", {}, {}),
     ("habilitate", Decision(bidder=1, reason="eu mesmo"), {}),
     ("negotiation_request", NegotiationRequest(target_price=1, current_price=2, round=1), {"recipient": 2}),
-    ("alert", {"tipo": "x"}, {}),
+    ("alert", {"alert_type": "x"}, {}),
     ("ato_inventado", None, {}),
 ])
 def test_bidder_cannot_publish_acts_of_other_roles(act, content, kw):
@@ -61,9 +61,9 @@ def test_bidder_cannot_force_phase_change():
     assert env.tender.current_phase == Phase.DISPUTE
 
 
-def test_pregoeiro_cannot_change_phase_or_bid():
+def test_auctioneer_cannot_change_phase_or_bid():
     bus = EventBus()
-    p = bus.register(90, Role.PREGOEIRO)
+    p = bus.register(90, Role.AUCTIONEER)
     assert p.publish("phase_change", "closed") is None
     assert p.publish("initial_proposal", Bid(price=1)) is None
     assert len(violations(bus)) == 2
@@ -71,7 +71,7 @@ def test_pregoeiro_cannot_change_phase_or_bid():
 
 def test_private_act_needs_registered_recipient_and_public_act_cannot_have_one():
     bus = EventBus()
-    p = bus.register(90, Role.PREGOEIRO)
+    p = bus.register(90, Role.AUCTIONEER)
     b = bus.register(1, Role.BIDDER)
     assert p.publish("habilitation_call", {"price": 900.0}) is None  # sem destinatário
     assert p.publish("habilitation_call", {"price": 900.0}, recipient=77) is None  # destinatário inexistente
@@ -153,7 +153,7 @@ def test_registered_but_not_credentialed_bidder_is_rejected():
 
 
 def test_bids_after_closing_are_rejected():
-    env = Env(judgement_mode="regra")
+    env = Env(judgement_mode="rule")
     env.bid(1, 900)
     env.run_to(Phase.CLOSED)
     e = env.ports[1].publish("lower_bid", Bid(price=500))
@@ -164,7 +164,7 @@ def test_bids_after_closing_are_rejected():
 
 # ------------------------------------------------------------------ protocolo de julgamento
 def judgement_env():
-    env = Env(bidders=(1, 2), pregoeiro=90, dispute_mode="fechado", judgement_max_ticks=20)
+    env = Env(bidders=(1, 2), auctioneer=90, dispute_mode="fechado", judgement_max_ticks=20)
     env.bid(1, 900)
     env.bid(2, 950)
     env.step()
@@ -204,7 +204,7 @@ def test_reply_after_deadline_is_rejected():
     assert env.tender.prices[1] == 900 and "após o prazo" in env.tender.rejections[-1]["reason"]
 
 
-def test_pregoeiro_cannot_skip_classification_order():
+def test_auctioneer_cannot_skip_classification_order():
     env = judgement_env()
     env.ports[90].publish("accept_proposal", Decision(bidder=2, price=950, reason="pulei o 1º"))
     env.step()
@@ -212,7 +212,7 @@ def test_pregoeiro_cannot_skip_classification_order():
     assert env.tender.current_phase == Phase.JUDGEMENT
 
 
-def test_pregoeiro_cannot_habilitate_without_documents_or_declare_failed_early():
+def test_auctioneer_cannot_habilitate_without_documents_or_declare_failed_early():
     env = judgement_env()
     env.ports[90].publish("habilitate", Decision(bidder=1, price=900, reason="sem documentos"))
     env.ports[90].publish("declare_failed", {"reason": "pressa"})
@@ -223,13 +223,13 @@ def test_pregoeiro_cannot_habilitate_without_documents_or_declare_failed_early()
     assert env.tender.result is None
 
 
-def test_rejected_pregoeiro_acts_are_flagged_by_controle():
-    from src.agents.controle import audit_tender
+def test_rejected_auctioneer_acts_are_flagged_by_auditor():
+    from src.agents.auditor import audit_tender
     env = judgement_env()
     env.ports[90].publish("accept_proposal", Decision(bidder=2, price=950, reason="pulei o 1º"))
     env.step()
     alerts = audit_tender([e for e in env.bus.history if e.tender_id == 1])
-    assert any(a.tipo == "ato_recusado_pregoeiro" for a in alerts)
+    assert any(a.alert_type == "ato_recusado_pregoeiro" for a in alerts)
 
 
 def test_nan_never_reaches_the_leaderboard_even_via_validate_bid():

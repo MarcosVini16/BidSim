@@ -200,7 +200,7 @@ class BDIBidder(BaseBidder):
                 self.awaiting_confirmation = False
                 if self.intention and self.intention.plan:
                     self.intention.failed_plans.add(self.intention.plan)
-                    self._log("falha_plano", plano=self.intention.plan, motivo=event.content.get("reason"))
+                    self._log("falha_plano", plan=self.intention.plan, reason=event.content.get("reason"))
             case "tender_result":
                 result = event.content
                 if result.get("benchmark"):
@@ -220,13 +220,13 @@ class BDIBidder(BaseBidder):
             return
         if it.goal == "!liderar" and self.is_leader():
             it.status = "concluida"
-            self._log("intencao_concluida", objetivo=it.goal)
+            self._log("intencao_concluida", goal=it.goal)
             self.intention = None
             return
         lead = self.leader()
         if lead and it.basis is not None and lead[1] != it.basis:
             # Reconsideração: a crença que sustentava a intenção mudou
-            self._log("reconsideracao", objetivo=it.goal, antes=it.basis, agora=lead[1])
+            self._log("reconsideracao", goal=it.goal, before=it.basis, after=lead[1])
             it.basis = lead[1]
             it.failed_plans.clear()
 
@@ -260,7 +260,7 @@ class BDIBidder(BaseBidder):
             return
         lead = self.leader()
         self.intention = Intention(goal=options[0], basis=lead[1] if lead else None, created_tick=self.tick)
-        self._log("nova_intencao", objetivo=options[0])
+        self._log("nova_intencao", goal=options[0])
 
     def execute(self, intention: Intention):
         for plan in self.plans:
@@ -272,7 +272,7 @@ class BDIBidder(BaseBidder):
                 return
         # Nenhum plano aplicável: a intenção é abandonada
         intention.status = "abandonada"
-        self._log("sem_plano_aplicavel", objetivo=intention.goal)
+        self._log("sem_plano_aplicavel", goal=intention.goal)
         self.intention = None
 
     # ================================================================== custo incerto e orçamento sigiloso
@@ -280,8 +280,8 @@ class BDIBidder(BaseBidder):
         error = true_cost / estimated - 1
         old = self.cost_bias
         self.cost_bias = (1 - self.learning_rate) * self.cost_bias + self.learning_rate * error
-        self._log("revisao_vies_custo", estimado=round(estimated, 2), real=round(true_cost, 2),
-                  vies_antes=round(old, 4), vies_agora=round(self.cost_bias, 4))
+        self._log("revisao_vies_custo", estimated=round(estimated, 2), actual=round(true_cost, 2),
+                  bias_before=round(old, 4), bias_after=round(self.cost_bias, 4))
 
     def believed_benchmark(self) -> float:
         return self.benchmark_belief if self.benchmark_belief is not None else float("inf")
@@ -299,13 +299,13 @@ class BDIBidder(BaseBidder):
     # ================================================================== negociação (!negociar)
     def respond_negotiation(self, request: Event):
         it = Intention(goal="!negociar", basis=request.content.current_price, created_tick=self.tick)
-        self._log("nova_intencao", objetivo="!negociar", alvo=request.content.target_price)
+        self._log("nova_intencao", goal="!negociar", target=request.content.target_price)
         for plan in self.negotiation_plans:
             if plan.context(self, request):
                 it.plan = plan.name
                 plan.body(self, it, request)
                 return
-        self._reply(request, "refuse_offer", Refusal(justificativa="sem plano aplicável"), "sem plano aplicável")
+        self._reply(request, "refuse_offer", Refusal(justification="sem plano aplicável"), "sem plano aplicável")
 
     def _negotiation_library(self) -> list:
         return [
@@ -350,7 +350,7 @@ class BDIBidder(BaseBidder):
             it, "contraproposta_dividida", request, f"Divide a diferença entre {cur:.2f} e o alvo {t:.2f}, sem descer do piso."))
 
     def _neg_refuse(self, it, request):
-        self._reply(request, "refuse_offer", Refusal(justificativa="Preço vigente já está no piso."),
+        self._reply(request, "refuse_offer", Refusal(justification="Preço vigente já está no piso."),
                     self._neg_rationale(it, "recusar", request, "Não há preço possível entre o alvo e o piso."))
 
     # ================================================================== crenças derivadas
@@ -411,7 +411,7 @@ class BDIBidder(BaseBidder):
         }
 
     def _log(self, kind: str, **data):
-        self.trace.append({"tick": self.tick, "tipo": kind, **data})
+        self.trace.append({"tick": self.tick, "kind": kind, **data})
 
     # ================================================================== biblioteca de planos
     def _plan_library(self) -> list[Plan]:
@@ -529,7 +529,7 @@ class BDIBidder(BaseBidder):
     def _plan_final_keep(self, it: Intention):
         self.final_done = True
         it.status = "concluida"
-        self._log("final_mantido", lance=self.current_bid)
+        self._log("final_mantido", bid=self.current_bid)
 
     # ================================================================== recurso (!recorrer)
     def decide_appeal(self, declared: dict):
@@ -553,8 +553,8 @@ class BDIBidder(BaseBidder):
         best = None
         for ground, text in options:
             ev = self.appeal_success[ground] * gain - self.appeal_cost
-            self._log("avalia_recurso", fundamento=ground, chance=round(self.appeal_success[ground], 3),
-                      ganho=round(gain, 2), valor_esperado=round(ev, 2))
+            self._log("avalia_recurso", ground=ground, chance=round(self.appeal_success[ground], 3),
+                      gain=round(gain, 2), expected_value=round(ev, 2))
             if ev > 0 and (best is None or ev > best[2]):
                 best = (ground, text, ev)
         if best is None:
@@ -567,5 +567,5 @@ class BDIBidder(BaseBidder):
     def on_appeal_outcome(self, ground: str, granted: bool):
         old = self.appeal_success[ground]
         self.appeal_success[ground] = (1 - self.learning_rate) * old + self.learning_rate * (1.0 if granted else 0.0)
-        self._log("revisao_chance_recurso", fundamento=ground, provido=granted, antes=round(old, 3),
-                  agora=round(self.appeal_success[ground], 3))
+        self._log("revisao_chance_recurso", ground=ground, granted=granted, before=round(old, 3),
+                  after=round(self.appeal_success[ground], 3))

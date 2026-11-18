@@ -16,7 +16,7 @@ from tests.helpers import Env
 
 # ------------------------------------------------------------------ aberto-fechado
 def af_env(prices, **kw):
-    kw.setdefault("judgement_mode", "regra")
+    kw.setdefault("judgement_mode", "rule")
     env = Env(bidders=tuple(prices), dispute_mode="aberto_fechado", open_stage_ticks=2, random_close_max_ticks=0, **kw)
     for b, p in prices.items():
         env.bid(b, p)
@@ -28,7 +28,7 @@ def test_open_stage_closes_at_random_time_unknown_to_bidders():
     closes = set()
     for seed in range(8):
         env = Env(bidders=(1, 2), dispute_mode="aberto_fechado", open_stage_ticks=2, random_close_max_ticks=4,
-                  judgement_mode="regra")
+                  judgement_mode="rule")
         env.tender.rng.seed(seed)
         env.bid(1, 900)
         env.bid(2, 950)
@@ -77,7 +77,7 @@ def test_final_bids_are_sealed():
 
 # ------------------------------------------------------------------ placar anônimo
 def test_anonymous_board_uses_private_pseudonyms_and_result_reveals_ids():
-    env = Env(bidders=(1, 2, 3), anonymous_board=True, judgement_mode="regra")
+    env = Env(bidders=(1, 2, 3), anonymous_board=True, judgement_mode="rule")
     pseud = {e.recipient: e.content["pseudonym"] for e in env.bus.history if e.action == "pseudonym"}
     assert set(pseud) == {1, 2, 3} and len(set(pseud.values())) == 3
     for b in (1, 2, 3):
@@ -133,7 +133,7 @@ def test_bidder_cannot_read_raw_channel():
 # ------------------------------------------------------------------ recurso (ambiente com Pregoeiro roteirizado)
 def declared_env(appeals=True, docs_complete=(False, True)):
     """1º colocado inabilitado (doc incompleta), 2º habilitado -> resultado declarado."""
-    env = Env(bidders=(1, 2, 3), pregoeiro=90, dispute_mode="fechado", appeals=appeals, appeal_max_ticks=8,
+    env = Env(bidders=(1, 2, 3), auctioneer=90, dispute_mode="fechado", appeals=appeals, appeal_max_ticks=8,
               judgement_max_ticks=30)
     env.bid(1, 900)
     env.bid(2, 950)
@@ -145,7 +145,7 @@ def declared_env(appeals=True, docs_complete=(False, True)):
         cid = f"hab-{bidder}"
         p.publish("habilitation_call", HabilitationCall(price=env.tender.prices[bidder]), recipient=bidder, conversation_id=cid)
         env.step()
-        env.ports[bidder].publish("habilitation_docs", HabilitationDocs(complete=complete, sanavel=not complete),
+        env.ports[bidder].publish("habilitation_docs", HabilitationDocs(complete=complete, curable=not complete),
                                   recipient=90, conversation_id=cid)
         env.step()
         act = "habilitate" if complete else "inhabilitate"
@@ -185,7 +185,7 @@ def test_granted_appeal_reopens_judgement_once_and_reinstates():
     env = declared_env()
     b1 = env.ports[1]
     b1.publish("appeal_intent", AppealIntent(ground="documentacao_sanavel"), conversation_id="r1")
-    b1.publish("appeal_reasons", AppealReasons(ground="documentacao_sanavel", razoes="sanável"), conversation_id="r1")
+    b1.publish("appeal_reasons", AppealReasons(ground="documentacao_sanavel", reasons="sanável"), conversation_id="r1")
     env.step()
     env.ports[90].publish("appeal_granted", AppealDecision(appellant=1, ground="documentacao_sanavel",
                                                            effect="reintegrar_recorrente", reason="ok"), conversation_id="r1")
@@ -198,7 +198,7 @@ def test_granted_appeal_reopens_judgement_once_and_reinstates():
 def test_granted_effect_must_match_ground():
     env = declared_env()
     env.ports[1].publish("appeal_intent", AppealIntent(ground="documentacao_sanavel"), conversation_id="r1")
-    env.ports[1].publish("appeal_reasons", AppealReasons(ground="documentacao_sanavel", razoes="x"), conversation_id="r1")
+    env.ports[1].publish("appeal_reasons", AppealReasons(ground="documentacao_sanavel", reasons="x"), conversation_id="r1")
     env.step()
     env.ports[90].publish("appeal_granted", AppealDecision(appellant=1, ground="documentacao_sanavel",
                                                            effect="desclassificar_vencedor", reason="x"), conversation_id="r1")
@@ -209,10 +209,10 @@ def test_granted_effect_must_match_ground():
 def test_undecided_appeal_times_out_with_flaw():
     env = declared_env()
     env.ports[1].publish("appeal_intent", AppealIntent(ground="documentacao_sanavel"), conversation_id="r1")
-    env.ports[1].publish("appeal_reasons", AppealReasons(ground="documentacao_sanavel", razoes="x"), conversation_id="r1")
+    env.ports[1].publish("appeal_reasons", AppealReasons(ground="documentacao_sanavel", reasons="x"), conversation_id="r1")
     env.run_to(Phase.CONTROL)
     r = env.tender.result
-    assert r["status"] == "adjudicado_com_vicio" and "decisao_recurso" in r["atos_nao_praticados"]
+    assert r["status"] == "adjudicado_com_vicio" and "decisao_recurso" in r["missing_acts"]
 
 
 def test_intent_without_reasons_lapses():

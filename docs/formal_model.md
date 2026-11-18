@@ -74,7 +74,7 @@ A Área demandante foi removida como agente: o edital é configuração de entra
 | Todo ato da ata está no catálogo e foi enviado por papel autorizado; ato privado tem destinatário | `check_season` |
 | A sequência de fases de cada certame é um caminho do protocolo `certame` e termina em `closed` | `check_season`, `test_phase_path_checker` |
 | Toda conversa de julgamento e de recurso da ata é aceita pelo `ProtocolSpec` | `replay_conversations` |
-| Licitante com pendência insanável nunca vence; com pendência sanável, só via saneamento ou recurso provido | `test_inhabilitation_cascade_season`, `test_sanear_policy_avoids_appeals` |
+| Licitante com pendência insanável nunca vence; com pendência sanável, só via saneamento ou recurso provido | `test_inhabilitation_cascade_season`, `test_cure_policy_avoids_appeals` |
 | Adjudicado ≤ valor de referência (senão fracassado) | `check_season` |
 | Adjudicação sem vício ⇒ existe `habilitate` do vencedor | `check_season` |
 | Todo alerta do Controle cita IDs de evento que existem na ata | `check_season`, `test_alert_requires_evidence` |

@@ -1,6 +1,6 @@
 """Figuras do DSM3, geradas **só** a partir dos CSVs de ``results/`` (nunca editadas à mão).
 
-    uv run --group analysis python -m experiments.figuras
+    uv run --group analysis python -m experiments.figures
 """
 
 import csv
@@ -62,7 +62,7 @@ def fig_efficiency(tenders):
     style(ax, "Com lance fechado, a estratégia decide o vencedor",
           "Eficiência alocativa · ponto = média de 10 sementes (30 certames cada), barra = ±1 desvio-padrão")
     fig.tight_layout()
-    fig.savefig(RES / "fig_eficiencia.png", dpi=160)
+    fig.savefig(RES / "fig_efficiency.png", dpi=160)
     plt.close(fig)
 
 
@@ -84,7 +84,7 @@ def fig_sealed_bids(bids):
     style(ax, "No modo fechado, cada tipo embute uma margem diferente",
           "Configuração C (fechado puro, contrafactual) · 10 sementes × 30 certames · teto = referência pública (1000)")
     fig.tight_layout()
-    fig.savefig(RES / "fig_fechado_lances.png", dpi=160)
+    fig.savefig(RES / "fig_sealed_bids.png", dpi=160)
     plt.close(fig)
 
 
@@ -111,7 +111,7 @@ def fig_markup(bids):
     style(ax, "O BDI ajusta a margem ao longo da temporada; o reativo não",
           "Configuração D (aberto-fechado, custo incerto, sigiloso, anônimo, canal) · média de 10 sementes")
     fig.tight_layout()
-    fig.savefig(RES / "fig_margens.png", dpi=160)
+    fig.savefig(RES / "fig_markups.png", dpi=160)
     plt.close(fig)
 
 
@@ -141,12 +141,12 @@ def fig_rotation(tenders):
     fig.suptitle("O Controle separa rodízio combinado de rodízio por capacidade", x=0.02, ha="left", fontsize=12,
                  fontweight="bold", color=INK)
     fig.tight_layout(rect=(0, 0, 1, 0.86))
-    fig.savefig(RES / "fig_rodizio.png", dpi=160)
+    fig.savefig(RES / "fig_rotation.png", dpi=160)
     plt.close(fig)
 
 
 def main():
-    tenders, bids = load("dsm3_certames.csv"), load("dsm3_propostas.csv")
+    tenders, bids = load("dsm3_tenders.csv"), load("dsm3_bids.csv")
     fig_efficiency(tenders)
     fig_sealed_bids(bids)
     fig_markup(bids)

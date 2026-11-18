@@ -3,7 +3,12 @@
 import pytest
 
 from src.models.acts import ACTS
-from src.protocol import ConversationTracker, InvalidTransition, load_protocols, protocol
+from src.protocol import (
+    ConversationTracker,
+    InvalidTransition,
+    load_protocols,
+    protocol,
+)
 from tests.invariants import phase_path_is_valid
 
 CLOCK_EVENTS = {"published", "no_proposals", "proposals_closed_open", "proposals_closed_sealed", "dispute_closed",

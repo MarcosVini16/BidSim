@@ -114,7 +114,7 @@ def neg_request(target, current, rnd=1):
 def make_bdi(cost=800, confidential=False):
     from src.models.acts import Role
     bus = EventBus()
-    bus.register(90, Role.PREGOEIRO)
+    bus.register(90, Role.AUCTIONEER)
     a = BDIBidder(1, cost=cost, ideal_margin=0.25, minimum_margin=0.05, event_bus=bus)
     n = TenderNotice(id=1, title="t", description="d", benchmark_price=None if confidential else 1000.0,
                      minimum_decrement=10.0, confidential_benchmark=confidential)
@@ -166,7 +166,7 @@ def test_bdi_cost_bias_belief_raises_floor_after_underestimation():
     assert a.cost_bias > 0.04
     assert a.minimum_price() > floor_before
     assert a.profit == 20.0  # lucro com o custo real
-    assert any(t["tipo"] == "revisao_vies_custo" for t in a.trace)
+    assert any(t["kind"] == "revisao_vies_custo" for t in a.trace)
 
 
 def test_bdi_sealed_proposal_undercuts_rival_typical_bid():

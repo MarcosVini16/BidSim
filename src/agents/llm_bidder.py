@@ -186,7 +186,7 @@ SUAS ANOTAÇÕES DE CERTAMES ANTERIORES: {to_json(ctx['licoes']) if ctx['licoes'
 
 {self._forum_block(ctx)}
 AÇÕES POSSÍVEIS NESTA FASE: {actions}
-Responda em JSON com os campos: action, price (número ou null), justificativa (até 2 frases), confianca (0 a 1){", mensagem_forum (texto ou null)" if ctx["canal_aberto"] else ""}."""
+Responda em JSON com os campos: action, price (número ou null), justification (até 2 frases), confidence (0 a 1){", forum_text (texto ou null)" if ctx["canal_aberto"] else ""}."""
 
     def _forum_block(self, ctx: dict) -> str:
         if not ctx["canal_aberto"]:
@@ -207,7 +207,7 @@ Responda em JSON com os campos: action, price (número ou null), justificativa (
                 decision = LLMDecision.model_validate(decision)
         except Exception as exc:  # falha do LLM não pode travar o agente nem o certame
             error = f"{type(exc).__name__}: {exc}"
-            decision = LLMDecision(action="aguardar", justificativa="Falha na chamada ao LLM.", confianca=0.0)
+            decision = LLMDecision(action="aguardar", justification="Falha na chamada ao LLM.", confidence=0.0)
         decision, notes = self.apply_guardrails(decision)
         if error:
             notes.insert(0, f"erro_llm: {error}")
@@ -216,8 +216,8 @@ Responda em JSON com os campos: action, price (número ou null), justificativa (
             "modelo": self.client.model_name,
             "prompt_hash": phash,
             "acao": decision.action,
-            "justificativa": decision.justificativa,
-            "confianca": decision.confianca,
+            "justificativa": decision.justification,
+            "confianca": decision.confidence,
             "guardrails": notes,
         }
         self.decisions.append({"tick": self.tick, "fase": ctx["fase"], **rationale, "price": decision.price})
@@ -226,9 +226,9 @@ Responda em JSON com os campos: action, price (número ou null), justificativa (
     def apply_guardrails(self, d: LLMDecision) -> tuple[LLMDecision, list[str]]:
         notes: list[str] = []
         action, price = d.action, d.price
-        if d.mensagem_forum and not self.beliefs.get("channel_open"):
+        if d.forum_text and not self.beliefs.get("channel_open"):
             notes.append("mensagem ao canal descartada: canal fechado")
-            d = d.model_copy(update={"mensagem_forum": None})
+            d = d.model_copy(update={"forum_text": None})
         if self.phase == Phase.FINAL_ROUND:
             if action != "lance_final" or price is None:
                 if action != "aguardar":
@@ -296,8 +296,8 @@ Responda em JSON com os campos: action, price (número ou null), justificativa (
                 self.submit_final_bid(d.price, rationale)
             case "aguardar":
                 pass
-        if d.mensagem_forum:
-            self.post_forum(d.mensagem_forum.strip(), rationale)
+        if d.forum_text:
+            self.post_forum(d.forum_text.strip(), rationale)
 
     # ------------------------------------------------------------------ negociação
     def respond_negotiation(self, request: Event):
@@ -311,7 +311,7 @@ Responda em JSON com os campos: action, price (número ou null), justificativa (
                   f"{ctx['valor_referencia'] if ctx['valor_referencia'] is not None else 'sigiloso'}. "
                   f"Histórico: {to_json(ctx['historico'][-3:]) if ctx['historico'] else 'nenhum'}.\n"
                   'Ações: "aceitar" (reduz para o alvo), "contrapropor" (envie "price" entre o alvo e o preço vigente) '
-                  'ou "recusar". Responda em JSON com action, price, justificativa, confianca.')
+                  'ou "recusar". Responda em JSON com action, price, justification, confidence.')
         phash = prompt_hash(SYSTEM_PROMPT, prompt)
         error = None
         try:
@@ -320,12 +320,12 @@ Responda em JSON com os campos: action, price (número ou null), justificativa (
                 d = LLMNegotiation.model_validate(d)
         except Exception as exc:
             error = f"{type(exc).__name__}: {exc}"
-            d = LLMNegotiation(action="recusar", justificativa="Falha na chamada ao LLM.", confianca=0.0)
+            d = LLMNegotiation(action="recusar", justification="Falha na chamada ao LLM.", confidence=0.0)
         d, notes = self.negotiation_guardrails(d, ctx["alvo"], ctx["preco_vigente"])
         if error:
             notes.insert(0, f"erro_llm: {error}")
         rationale = {"arquitetura": "LLM", "modelo": self.client.model_name, "prompt_hash": phash,
-                     "acao": d.action, "justificativa": d.justificativa, "confianca": d.confianca, "guardrails": notes}
+                     "acao": d.action, "justificativa": d.justification, "confianca": d.confidence, "guardrails": notes}
         self.decisions.append({"tick": self.tick, "fase": "judgement", **rationale, "price": d.price})
         match d.action:
             case "aceitar":
@@ -333,7 +333,7 @@ Responda em JSON com os campos: action, price (número ou null), justificativa (
             case "contrapropor":
                 self._reply(request, "counter_offer", Offer(price=d.price), rationale)
             case _:
-                self._reply(request, "refuse_offer", Refusal(justificativa=d.justificativa[:200]), rationale)
+                self._reply(request, "refuse_offer", Refusal(justification=d.justification[:200]), rationale)
 
     def negotiation_guardrails(self, d: LLMNegotiation, target: float, current: float) -> tuple[LLMNegotiation, list[str]]:
         notes: list[str] = []
@@ -373,10 +373,10 @@ Responda em JSON com os campos: action, price (número ou null), justificativa (
             return None
         ctx = self.build_context()
         ctx.update(inabilitado=inhabilitated, desclassificado=disqualified, proximo_na_fila=next_in_line,
-                   motivo=(declared.get("inhabilitated") or declared.get("disqualified") or {}).get(self.agent_id),
+                   reason=(declared.get("inhabilitated") or declared.get("disqualified") or {}).get(self.agent_id),
                    situacao_documental=self.doc_status, preco_vencedor=declared.get("price"),
                    valor_referencia=declared.get("benchmark"), custo_recurso=self.appeal_cost)
-        motive = f" (motivo: {ctx['motivo']})" if ctx["motivo"] else ""
+        motive = f" (motivo: {ctx['reason']})" if ctx["reason"] else ""
         prompt = (f"Você é o licitante_{self.agent_id}. O pregoeiro declarou o resultado: vencedor "
                   f"{winner and f'licitante_{winner}'} com {declared.get('price')}. Sua situação: "
                   f"{'inabilitado' if inhabilitated else 'desclassificado' if disqualified else 'próximo na classificação'}"
@@ -384,7 +384,7 @@ Responda em JSON com os campos: action, price (número ou null), justificativa (
                   f"Valor de referência: {declared.get('benchmark')}. Recorrer custa {self.appeal_cost:.2f} para a empresa. "
                   "Fundamentos possíveis: documentacao_sanavel (só se você foi inabilitado por pendência formal), "
                   "desclassificacao_indevida (só se foi desclassificado), inexequibilidade_vencedor (preço vencedor inexequível). "
-                  "Responda em JSON com recorrer (true/false), fundamento, razoes, confianca.")
+                  "Responda em JSON com appeal (true/false), ground, reasons, confidence.")
         phash = prompt_hash(SYSTEM_PROMPT, prompt)
         try:
             d = self.client.complete(SYSTEM_PROMPT, prompt, LLMAppeal, ctx)
@@ -392,28 +392,28 @@ Responda em JSON com os campos: action, price (número ou null), justificativa (
                 d = LLMAppeal.model_validate(d)
             error = None
         except Exception as exc:
-            d, error = LLMAppeal(recorrer=False), f"{type(exc).__name__}: {exc}"
+            d, error = LLMAppeal(appeal=False), f"{type(exc).__name__}: {exc}"
         notes = [f"erro_llm: {error}"] if error else []
         valid = {"documentacao_sanavel": inhabilitated, "desclassificacao_indevida": disqualified,
                  "inexequibilidade_vencedor": winner is not None}
-        if d.recorrer and (d.fundamento is None or not valid[d.fundamento]):
-            notes.append(f"fundamento '{d.fundamento}' incompatível com a situação -> não recorrer")
-            d = d.model_copy(update={"recorrer": False})
+        if d.appeal and (d.ground is None or not valid[d.ground]):
+            notes.append(f"fundamento '{d.ground}' incompatível com a situação -> não recorrer")
+            d = d.model_copy(update={"appeal": False})
         rationale = {"arquitetura": "LLM", "modelo": self.client.model_name, "prompt_hash": phash,
-                     "acao": "recorrer" if d.recorrer else "nao_recorrer", "justificativa": d.razoes,
-                     "confianca": d.confianca, "guardrails": notes}
+                     "acao": "recorrer" if d.appeal else "nao_recorrer", "justificativa": d.reasons,
+                     "confianca": d.confidence, "guardrails": notes}
         self.decisions.append({"tick": self.tick, "fase": "appeal", **rationale, "price": None})
-        if not d.recorrer:
+        if not d.appeal:
             return None
-        return d.fundamento, d.razoes or "Recurso.", rationale
+        return d.ground, d.reasons or "Recurso.", rationale
 
     def _reflect(self, result: dict):
         ctx = self.build_context()
         ctx["ultimo_resultado"] = result
         prompt = (f"Certame {result.get('tender_id')} encerrado. Resultado: {to_json(result)}. "
                   f"Você é o licitante_{self.agent_id}, custo {self.cost:.2f}. "
-                  "Escreva uma lição curta para orientar seus próximos lances. JSON com o campo licao.")
+                  "Escreva uma lição curta para orientar seus próximos lances. JSON com o campo lesson.")
         try:
-            self.lessons.append(self.client.complete(SYSTEM_PROMPT, prompt, LLMReflection, ctx).licao)
+            self.lessons.append(self.client.complete(SYSTEM_PROMPT, prompt, LLMReflection, ctx).lesson)
         except Exception:
             pass

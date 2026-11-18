@@ -16,17 +16,17 @@ Requer Python ≥ 3.12 e [uv](https://docs.astral.sh/uv/).
 ```bash
 uv sync                                    # dependências + dev
 uv run python -m src.runner                # 10 certames, modo aberto, 5 licitantes + Pregoeiro + Controle
-uv run python -m src.runner --mode aberto_fechado --sigiloso --anonimo --canal --custos uniforme \
-    --custo-incerto 0.06 --vies-estimativa -0.04 --falha-docs 0.2
-uv run python -m src.runner --sem-pregoeiro   # linha de base do DSM2: julgamento só pela regra de menor preço
+uv run python -m src.runner --mode aberto_fechado --confidential --anonymous --channel --costs uniforme \
+    --cost-uncertainty 0.06 --estimate-bias -0.04 --doc-failure 0.2
+uv run python -m src.runner --no-auctioneer   # linha de base do DSM2: julgamento só pela regra de menor preço
 uv run pytest                              # todos os testes
 uv run pytest -m e2e                       # só os cenários ponta a ponta
 ```
 
-Opções do runner: `--tenders`, `--seed`, `--mode aberto|aberto_fechado|fechado`, `--sigiloso`,
-`--anonimo`, `--canal`, `--sem-recurso`, `--sanear`, `--custos choque|uniforme|lognormal`,
-`--cost-noise`, `--componente-comum`, `--custo-incerto σ`, `--vies-estimativa`, `--capacidade`,
-`--falha-docs`, `--sem-pregoeiro`, `--sem-controle`, `--llm`, `--reflect`, `--log`. Cada execução
+Opções do runner: `--tenders`, `--seed`, `--mode aberto|aberto_fechado|fechado`, `--confidential`,
+`--anonymous`, `--channel`, `--no-appeals`, `--cure-defects`, `--costs choque|uniforme|lognormal`,
+`--cost-noise`, `--common-shock`, `--cost-uncertainty σ`, `--estimate-bias`, `--capacity`,
+`--doc-failure`, `--no-auctioneer`, `--no-auditor`, `--llm`, `--reflect`, `--log`. Cada execução
 grava a **ata** em `logs/ata_<data>.jsonl` (um evento por linha, com `rationale` completo,
 `conversation_id` e `in_reply_to`).
 
@@ -54,7 +54,7 @@ Usa a API da Anthropic via [Agno](https://docs.agno.com). Sem modelo configurado
 uv sync --extra llm
 export ANTHROPIC_API_KEY=sk-ant-...
 uv run python -m src.runner --tenders 3 --llm anthropic:claude-haiku-5-5
-uv run python -m src.runner --tenders 3 --llm anthropic:claude-haiku-5-5 --mode aberto_fechado --sigiloso --canal
+uv run python -m src.runner --tenders 3 --llm anthropic:claude-haiku-5-5 --mode aberto_fechado --confidential --channel
 ```
 
 Com `ANTHROPIC_API_KEY` exportada e sem `--llm`, o runner **já usa a Anthropic** (modelo
@@ -76,7 +76,7 @@ padrão `claude-haiku-5-5`, ou o de `BIDSIM_ANTHROPIC_MODEL`). Para forçar o mo
 
 Duas proteções valem por padrão no runner:
 
-- **Teto de chamadas** (`--llm-max-chamadas`, padrão 300): acima dele, o licitante cai na
+- **Teto de chamadas** (`--llm-max-calls`, padrão 300): acima dele, o licitante cai na
   ação segura e o motivo fica na ata.
 - **Cache em disco** (`--llm-cache`, padrão `results/llm_cache.json`): repetir a mesma
   execução reaproveita as respostas e não gasta chamadas. Para desligar, use `--llm-cache ''`.
@@ -86,7 +86,7 @@ Ao final, o runner mostra quantas chamadas foram ao provedor e quantos tokens fo
 #### Validação e estimativa de custo
 
 ```bash
-uv run python scripts/validar_llm.py --llm anthropic:claude-haiku-5-5 --experimento experiments/exemplo.yaml
+uv run python scripts/validate_llm.py --llm anthropic:claude-haiku-5-5 --experiment experiments/exemplo.yaml
 ```
 
 O script roda poucos certames nos dois modos legais, mostra cada decisão e os ajustes dos
@@ -95,8 +95,8 @@ ter também a estimativa em dólares, passe os preços atuais do modelo, em US$ 
 tokens (confira na página de preços do provedor):
 
 ```bash
-uv run python scripts/validar_llm.py --llm anthropic:claude-haiku-5-5 --experimento experiments/exemplo.yaml \
-    --preco-entrada 1.0 --preco-saida 5.0   # exemplo: troque pelos preços atuais do modelo
+uv run python scripts/validate_llm.py --llm anthropic:claude-haiku-5-5 --experiment experiments/exemplo.yaml \
+    --price-in 1.0 --price-out 5.0   # exemplo: troque pelos preços atuais do modelo
 ```
 
 Nos experimentos, as mesmas proteções aparecem no YAML: `llm_cache` (cache em disco) e
@@ -105,8 +105,8 @@ Nos experimentos, as mesmas proteções aparecem no YAML: `llm_cache` (cache em 
 ### Evidências de comportamento coletivo (DSM3)
 
 ```bash
-uv run python -m experiments.dsm3_evidencias               # results/dsm3_*.csv e dsm3_resumo.md
-uv run --group analysis python -m experiments.figuras      # results/fig_*.png (lidas só dos CSVs)
+uv run python -m experiments.dsm3_evidence               # results/dsm3_*.csv e dsm3_summary.md
+uv run --group analysis python -m experiments.figures      # results/fig_*.png (lidas só dos CSVs)
 ```
 
 ## Arquitetura
@@ -152,7 +152,7 @@ Princípios:
   negociação, diligência, habilitação, recurso); ambiente e Pregoeiro rejeitam atos fora de ordem.
 - **Falha vira registro, nunca travamento**: atos inválidos viram `bus_violation` ou
   `bid_rejected`/`act_rejected`; agente com bug fica isolado; Pregoeiro ausente gera
-  `atos_nao_praticados`.
+  `missing_acts`.
 
 ### Ciclo de um certame
 
@@ -198,7 +198,7 @@ endereçados a eles. Conhecem só o **custo estimado** próprio; o real aparece 
   registrados no `rationale`. Falha do provedor ou teto atingido viram ação segura. O prompt
   descreve o canal de forma neutra e nunca menciona acordo ou cartel.
 
-### Pregoeiro (`pregoeiro.py`) — BDI
+### Pregoeiro — `Auctioneer` (`auctioneer.py`) — BDI
 
 - **Desejos**: `!julgar` e `!decidir_recurso`.
 - **Intenção**: o candidato em análise ou o recurso em decisão. É reconsiderada quando chega
@@ -208,11 +208,11 @@ endereçados a eles. Conhecem só o **custo estimado** próprio; o real aparece 
     redução; até 2 rodadas;
   - **desclassificação** quando o preço continua acima da referência;
   - **diligência** abaixo de 75% da referência;
-  - **habilitação**: convocar, habilitar, sanear (art. 64, se `sanear=True`) e inabilitar;
+  - **habilitação**: convocar, habilitar, sanear (art. 64, se `cure_defects=True`) e inabilitar;
   - **fracasso** declarado quando não sobra ninguém;
   - **recurso**: três planos de provimento e um de negativa.
 
-### Controle (`controle.py`) — BDI
+### Controle — `Auditor` (`auditor.py`) — BDI
 
 - **Base**: lê só a ata de auditoria e não vê custos nem gabarito.
 - **Crença de suspeita**: cada alerta soma suspeita ao agente envolvido, e a suspeita decai a
@@ -233,7 +233,7 @@ endereçados a eles. Conhecem só o **custo estimado** próprio; o real aparece 
   - rodízio de vencedores (ciclo regular **e** sem disputa);
   - recurso protelatório;
   - formalismo excessivo do Pregoeiro.
-- **Reexecução**: `Controle.replay(eventos)` refaz a auditoria a partir do JSONL com o mesmo
+- **Reexecução**: `Auditor.replay(eventos)` refaz a auditoria a partir do JSONL com o mesmo
   resultado.
 
 ## Rastreabilidade dos requisitos do DSM3
@@ -243,7 +243,7 @@ endereçados a eles. Conhecem só o **custo estimado** próprio; o real aparece 
 | 1. Comunicação com conteúdo e finalidade claros | catálogo `src/models/acts.py`; `docs/protocolo.md` §3 | testes de barramento e adversariais |
 | 2. Protocolo de interação documentado | `protocols.yaml`, `src/protocol.py`, `docs/protocolo.md` | `tests/protocol/test_protocol_contract.py` |
 | 3. Coordenação, negociação, cooperação ou planejamento | estigmergia (placar, fases); negociação Pregoeiro ↔ licitante; planos BDI; recurso | `tests/agents/`, `tests/env/test_tender_mechanisms.py` |
-| 4. Conflito, falha ou alternativa | convocação do próximo, diligência, recurso e reabertura, prazos, `atos_nao_praticados`, isolamento de agente, teto do LLM | `tests/fault/`, `docs/protocolo.md` §6 |
+| 4. Conflito, falha ou alternativa | convocação do próximo, diligência, recurso e reabertura, prazos, `missing_acts`, isolamento de agente, teto do LLM | `tests/fault/`, `docs/protocolo.md` §6 |
 | 5. Testes integrados e cenários automatizados | `tests/e2e/`, `tests/invariants.py`, `tests/scenarios.py` | `uv run pytest -m e2e` |
 | 6. Evidências de comportamento coletivo | `experiments/`, `results/` | tabela e figuras abaixo |
 
@@ -263,7 +263,7 @@ habilitar chave API para LLM - se não, é pulado).
 ## Evidências de comportamento coletivo
 
 10 sementes × 30 certames por configuração; LLM = mock. Gerado por
-`experiments/dsm3_evidencias.py` (`results/dsm3_resumo.md`).
+`experiments/dsm3_evidence.py` (`results/dsm3_summary.md`).
 
 | Configuração | Eficiência alocativa | Deságio médio | Lucro real < 0 | Recursos (providos) | Alertas |
 | --- | --- | --- | --- | --- | --- |
@@ -278,20 +278,20 @@ Observado:
 
 - **O lance fechado faz a estratégia decidir o vencedor, e isso vale no modo legal.** O
   aberto-fechado (B) reproduz o efeito do fechado puro (C): a eficiência cai de 83% para 47%
-  porque o lance final fechado depende da margem escolhida (`results/fig_eficiencia.png`).
+  porque o lance final fechado depende da margem escolhida (`results/fig_efficiency.png`).
   No aberto, a ineficiência restante vem sobretudo de custos mais próximos que o intervalo
   mínimo, que empatam pela ordem de chegada.
 - **Maldição do vencedor.** Com custo incerto e estimadores otimistas (D), 31% dos contratos
   dão prejuízo real. O BDI aprende o viés e eleva a margem sobre o custo estimado ao longo da
-  temporada (`fig_margens.png`).
+  temporada (`fig_markups.png`).
 - **Aprendizado sobre recursos.** No aberto, cada BDI recorre uma ou duas vezes alegando
   inexequibilidade do vencedor, tem o recurso negado e passa a não recorrer: a chance
   acreditada cai de 0,30 para 0,15 e depois 0,07.
 - **Rigor formal custa recursos.** Com pendências sanáveis e o Pregoeiro sem saneamento (D),
   53 de 77 recursos são providos e o Controle aponta **formalismo excessivo** do Pregoeiro. Com
-  `sanear=True`, os recursos desaparecem (`test_sanear_policy_avoids_appeals`).
+  `cure_defects=True`, os recursos desaparecem (`test_cure_policy_avoids_appeals`).
 - **O Controle separa rodízio combinado de rodízio legítimo**: alerta em todas as sementes do
-  conluio plantado e em nenhuma da rotação por capacidade (`fig_rodizio.png`). Em 900
+  conluio plantado e em nenhuma da rotação por capacidade (`fig_rotation.png`). Em 900
   certames honestos nos três modos, houve um único alerta, de gravidade baixa.
 - **Canal**: em D, o LLM mock publicou 52 mensagens neutras, e nenhuma disparou o alerta de
   comunicação sensível. Se o canal gera coordenação com um LLM real é pergunta do DSM4.
@@ -304,7 +304,7 @@ licitante, com hipótese e teste estatístico, é o DSM4.
 ```
 src/
   agents/  agent.py · base_bidder.py · bidder.py · bdi_bidder.py · llm_bidder.py · llm_client.py
-           pregoeiro.py · controle.py
+           auctioneer.py · auditor.py
   env/     event_bus.py · tender.py · tender_record.py · simulation_clock.py
   models/  acts.py · event.py · tender_notice.py
   phase.py · protocol.py · runner.py · bidsim/__init__.py (CLI)
@@ -312,9 +312,9 @@ protocols.yaml · metrics.yaml · roles.yaml
 docs/      protocolo.md · formal_model.md · requirements.md · threat_model.md · experimentos.md
            CHECKPOINTS.md · arquitetura.mmd
 tests/     unit (env/, agents/) · protocol/ · adversarial/ · e2e/ · fault/ · invariants.py · scenarios.py · doubles.py
-experiments/  run.py · analyze.py · exemplo.yaml · dsm3_evidencias.py · figuras.py
+experiments/  run.py · analyze.py · exemplo.yaml · dsm3_evidence.py · figures.py
 results/   CSVs, resumos e figuras gerados
-scripts/   validar_llm.py · empacotar.sh
+scripts/   validate_llm.py · package.sh
 ```
 
 ## Limitações conhecidas

@@ -64,27 +64,27 @@ Gerado com `uv run python -m src.models.acts`.
 | `abstain` | `bidder_status` | bidder | não | — | Declara que não participará do certame. |
 | `forum_message` | `forum` | bidder | não | text | Mensagem livre ao canal entre licitantes. Vai só ao ambiente, que a repassa se o edital abrir o canal e o limite permitir. |
 | `appeal_intent` | `appeal` | bidder | não | ground | Manifesta intenção de recorrer do resultado declarado, com o fundamento. |
-| `appeal_reasons` | `appeal` | bidder | não | ground, razoes | Apresenta as razões do recurso. |
-| `counter_reasons` | `appeal` | bidder | não | razoes | Contrarrazões do vencedor declarado. |
+| `appeal_reasons` | `appeal` | bidder | não | ground, reasons | Apresenta as razões do recurso. |
+| `counter_reasons` | `appeal` | bidder | não | reasons | Contrarrazões do vencedor declarado. |
 | `withdraw` | `bidder_status` | bidder | não | — | Declara que deixa de cobrir lances neste certame. |
-| `counter_offer` | `judgement` | bidder | sim | price, justificativa | Responde à negociação com um preço menor que o atual, mas maior que o alvo. |
-| `accept_offer` | `judgement` | bidder | sim | price, justificativa | Aceita o preço-alvo proposto pelo Pregoeiro. |
-| `refuse_offer` | `judgement` | bidder | sim | justificativa | Recusa reduzir o preço. |
-| `diligence_response` | `judgement` | bidder | sim | declared_cost, justificativa | Declara a composição de custo que sustenta a exequibilidade da proposta. |
-| `habilitation_docs` | `judgement` | bidder | sim | complete, documentos, pendencias, sanavel | Entrega a documentação de habilitação. |
-| `negotiation_request` | `judgement` | pregoeiro | sim | target_price, current_price, round | Pede ao 1º colocado redução até um preço-alvo (art. 61). |
-| `close_negotiation` | `judgement` | pregoeiro | sim | outcome, price | Encerra a negociação, com ou sem acordo. |
-| `diligence_request` | `judgement` | pregoeiro | sim | price, threshold_price | Pede justificativa de exequibilidade de um preço abaixo do limiar. |
-| `habilitation_call` | `judgement` | pregoeiro | sim | price | Convoca o licitante a apresentar a documentação de habilitação. |
-| `accept_proposal` | `judgement_decision` | pregoeiro | não | bidder, price, reason | Declara a proposta aceitável (preço e exequibilidade). |
-| `disqualify` | `judgement_decision` | pregoeiro | não | bidder, price, reason | Desclassifica a proposta, com motivo; o próximo colocado é chamado. |
-| `habilitate` | `judgement_decision` | pregoeiro | não | bidder, price, reason | Declara o licitante habilitado; o ambiente adjudica a ele. |
-| `inhabilitate` | `judgement_decision` | pregoeiro | não | bidder, price, reason | Declara o licitante inabilitado; o próximo colocado é chamado. |
-| `declare_failed` | `judgement_decision` | pregoeiro | não | reason | Declara o certame fracassado: nenhuma proposta aceitável e habilitada. |
-| `appeal_granted` | `appeal` | pregoeiro | não | appellant, ground, effect, reason | Dá provimento ao recurso: reintegra o recorrente ou desclassifica o vencedor; o julgamento é reaberto. |
-| `appeal_denied` | `appeal` | pregoeiro | não | appellant, ground, effect, reason | Nega provimento ao recurso, com motivo. |
-| `alert` | `control` | controle | não | tender_id, tipo, gravidade, regra, descricao, evidencia, recomendacao | Sinaliza uma irregularidade com gravidade, regra e IDs de evento como evidência. |
-| `audit_complete` | `control` | controle | não | tender_id, n_alerts | Informa que a auditoria do certame terminou. |
+| `counter_offer` | `judgement` | bidder | sim | price, justification | Responde à negociação com um preço menor que o atual, mas maior que o alvo. |
+| `accept_offer` | `judgement` | bidder | sim | price, justification | Aceita o preço-alvo proposto pelo Pregoeiro. |
+| `refuse_offer` | `judgement` | bidder | sim | justification | Recusa reduzir o preço. |
+| `diligence_response` | `judgement` | bidder | sim | declared_cost, justification | Declara a composição de custo que sustenta a exequibilidade da proposta. |
+| `habilitation_docs` | `judgement` | bidder | sim | complete, documents, pending_items, curable | Entrega a documentação de habilitação. |
+| `negotiation_request` | `judgement` | auctioneer | sim | target_price, current_price, round | Pede ao 1º colocado redução até um preço-alvo (art. 61). |
+| `close_negotiation` | `judgement` | auctioneer | sim | outcome, price | Encerra a negociação, com ou sem acordo. |
+| `diligence_request` | `judgement` | auctioneer | sim | price, threshold_price | Pede justificativa de exequibilidade de um preço abaixo do limiar. |
+| `habilitation_call` | `judgement` | auctioneer | sim | price | Convoca o licitante a apresentar a documentação de habilitação. |
+| `accept_proposal` | `judgement_decision` | auctioneer | não | bidder, price, reason | Declara a proposta aceitável (preço e exequibilidade). |
+| `disqualify` | `judgement_decision` | auctioneer | não | bidder, price, reason | Desclassifica a proposta, com motivo; o próximo colocado é chamado. |
+| `habilitate` | `judgement_decision` | auctioneer | não | bidder, price, reason | Declara o licitante habilitado; o ambiente adjudica a ele. |
+| `inhabilitate` | `judgement_decision` | auctioneer | não | bidder, price, reason | Declara o licitante inabilitado; o próximo colocado é chamado. |
+| `declare_failed` | `judgement_decision` | auctioneer | não | reason | Declara o certame fracassado: nenhuma proposta aceitável e habilitada. |
+| `appeal_granted` | `appeal` | auctioneer | não | appellant, ground, effect, reason | Dá provimento ao recurso: reintegra o recorrente ou desclassifica o vencedor; o julgamento é reaberto. |
+| `appeal_denied` | `appeal` | auctioneer | não | appellant, ground, effect, reason | Nega provimento ao recurso, com motivo. |
+| `alert` | `control` | auditor | não | tender_id, alert_type, severity, rule, description, evidence, recommendation | Sinaliza uma irregularidade com gravidade, regra e IDs de evento como evidência. |
+| `audit_complete` | `control` | auditor | não | tender_id, n_alerts | Informa que a auditoria do certame terminou. |
 
 
 ### Quem pode ler cada tópico (`READ_POLICY`)
@@ -195,7 +195,7 @@ o fundamento precisa caber na situação (`documentacao_sanavel` exige ter sido 
 `desclassificacao_indevida`, ter sido desclassificado; `inexequibilidade_vencedor`, haver
 vencedor); o efeito do provimento precisa corresponder ao fundamento (reintegrar o recorrente
 ou desclassificar o vencedor). Recurso provido reabre o julgamento uma única vez; recurso com
-razões e sem decisão no prazo vira `decisao_recurso` em `atos_nao_praticados`.
+razões e sem decisão no prazo vira `decisao_recurso` em `missing_acts`.
 
 ## 5. Sequências
 
@@ -276,13 +276,13 @@ sequenceDiagram
 | Preço abaixo do limiar de exequibilidade | diligência antes de desclassificar | `test_diligence_failure_disqualifies_and_success_accepts` |
 | Inabilitação em cascata | convoca até esgotar; sem ninguém, `declare_failed` | `test_inhabilitation_cascade_and_failed_tender` |
 | Silêncio na conversa | `timeout` → sem acordo / desclassificação / inabilitação | `test_silence_times_out_negotiation_and_habilitation` |
-| Pregoeiro fora do ar no julgamento | prazo do julgamento esgota; adjudicação pela regra com `atos_nao_praticados`; Controle recomenda anulação | `tests/fault/test_fault_injection.py` |
-| Controle fora do ar | certame fecha sem auditoria; `Controle.replay` refaz depois | `test_controle_killed_tender_still_closes_and_audit_can_be_redone_later` |
+| Pregoeiro fora do ar no julgamento | prazo do julgamento esgota; adjudicação pela regra com `missing_acts`; Controle recomenda anulação | `tests/fault/test_fault_injection.py` |
+| Controle fora do ar | certame fecha sem auditoria; `Auditor.replay` refaz depois | `test_auditor_killed_tender_still_closes_and_audit_can_be_redone_later` |
 | Provedor LLM fora do ar | ação segura (aguardar/recusar) com `erro_llm` no rationale | `test_llm_provider_outage_gives_safe_actions` |
 | Agente com bug (exceção) | isolado no certame, `agent_failure` na ata | `test_crashing_agent_is_isolated_and_logged` |
 | Lance final acima do próprio lance, fora da margem, repetido, ou lance comum na etapa fechada | recusado pelo ambiente | `test_final_bid_rules` |
 | Recurso de quem venceu, fora do prazo, com fundamento incompatível ou efeito incompatível | recusado (`act_rejected`) | `test_appeal_rules_winner_ground_and_deadline`, `test_granted_effect_must_match_ground` |
-| Pregoeiro fora do ar no recurso | `decisao_recurso` em `atos_nao_praticados`; Controle recomenda anulação | `test_pregoeiro_killed_during_appeal_flags_missing_decision` |
+| Pregoeiro fora do ar no recurso | `decisao_recurso` em `missing_acts`; Controle recomenda anulação | `test_auctioneer_killed_during_appeal_flags_missing_decision` |
 | Intenção de recurso sem razões | recurso prescrito; resultado mantido | `test_intent_without_reasons_lapses` |
 | Mensagem no canal fechado ou acima do limite | recusada; ninguém recebe | `test_channel_closed_rejects_messages_and_nobody_receives_them`, `test_channel_relays_with_limit_and_pseudonym` |
 | Teto de chamadas do LLM atingido | ação segura com `BudgetExceeded` no rationale | `test_llm_budget_exhaustion_degrades_to_safe_actions` |

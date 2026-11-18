@@ -1,8 +1,8 @@
 """Comportamentos novos dos agentes: recurso, lance final, saneamento, canal, Controle BDI."""
 
+from src.agents.auctioneer import Auctioneer
+from src.agents.auditor import Auditor, audit_tender
 from src.agents.bdi_bidder import BDIBidder, CompetitorModel
-from src.agents.controle import Controle, audit_tender
-from src.agents.pregoeiro import Pregoeiro
 from src.env.event_bus import EventBus
 from src.models.acts import Role
 from src.models.event import Event
@@ -63,21 +63,21 @@ def test_bdi_learns_that_an_appeal_ground_fails():
 
 
 # ------------------------------------------------------------------ Pregoeiro BDI
-def test_pregoeiro_rationale_names_desire_intention_and_plan():
+def test_auctioneer_rationale_names_desire_intention_and_plan():
     runner, _ = scenarios.default(n=4, market=MarketConfig(doc_failure_prob=0.6))
     runner.run()
-    acts = [e for e in runner.event_bus.history if e.agent_id == scenarios.PREGOEIRO_ID]
+    acts = [e for e in runner.event_bus.history if e.agent_id == scenarios.AUCTIONEER_ID]
     assert acts and all(e.rationale["arquitetura"] == "BDI" and e.rationale["plano"] for e in acts if e.action != "appeal_denied")
-    preg = next(a for a in runner.agents if isinstance(a, Pregoeiro))
-    kinds = {t["tipo"] for t in preg.trace}
+    preg = next(a for a in runner.agents if isinstance(a, Auctioneer))
+    kinds = {t["kind"] for t in preg.trace}
     assert {"nova_intencao", "reconsideracao", "revisao_crencas"} <= kinds
 
 
-def test_sanear_policy_avoids_appeals():
+def test_cure_policy_avoids_appeals():
     market = MarketConfig(doc_failure_prob=0.5, doc_sanable_share=1.0)
     strict, _ = scenarios.default(n=8, seed=4, market=market)
     strict.run()
-    lenient, _ = scenarios.default(n=8, seed=4, market=market, pregoeiro_params={"sanear": True})
+    lenient, _ = scenarios.default(n=8, seed=4, market=market, auctioneer_params={"cure_defects": True})
     lenient.run()
     check_season(strict)
     check_season(lenient)
@@ -102,32 +102,32 @@ def forum_msg(text, agent=1, evt_id=5):
                  action="forum_message", content=ForumMessage(text=text))
 
 
-def test_controle_flags_sensitive_messages_only():
-    assert [a.tipo for a in audit_tender([forum_msg("Boa disputa a todos.")])] == []
+def test_auditor_flags_sensitive_messages_only():
+    assert [a.alert_type for a in audit_tender([forum_msg("Boa disputa a todos.")])] == []
     alerts = audit_tender([forum_msg("Deixa eu ganhar este, no próximo é sua vez.")])
-    assert [a.tipo for a in alerts] == ["comunicacao_sensivel"]
-    assert [a.tipo for a in audit_tender([forum_msg("Não vou abaixo de 850.")])] == ["comunicacao_sensivel"]
+    assert [a.alert_type for a in alerts] == ["comunicacao_sensivel"]
+    assert [a.alert_type for a in audit_tender([forum_msg("Não vou abaixo de 850.")])] == ["comunicacao_sensivel"]
 
 
-def test_controle_opens_investigation_and_escalates_severity():
-    c = Controle(1, EventBus())
+def test_auditor_opens_investigation_and_escalates_severity():
+    c = Auditor(1, EventBus())
 
     def msg(i):
         e = forum_msg("vamos combinar preços", evt_id=i)
         return [e.model_copy(update={"tender_id": i})]
     first = c.audit(msg(1))
-    assert first[0].gravidade == "media" and 1 not in c.investigations
+    assert first[0].severity == "media" and 1 not in c.investigations
     c.audit(msg(2))
     c.audit(msg(3))  # suspeita acumulada (com decaimento) passa do limiar
     assert 1 in c.investigations
     fourth = c.audit(msg(4))
-    assert fourth[0].gravidade == "alta" and fourth[0].recomendacao == "apurar"
-    assert any(t["tipo"] == "escalonamento" for t in c.trace)
+    assert fourth[0].severity == "alta" and fourth[0].recommendation == "apurar"
+    assert any(t["kind"] == "escalonamento" for t in c.trace)
 
 
-def test_controle_role_cannot_post_on_channel():
+def test_auditor_role_cannot_post_on_channel():
     bus = EventBus()
-    p = bus.register(5, Role.CONTROLE)
+    p = bus.register(5, Role.AUDITOR)
     assert p.publish("forum_message", {"text": "oi"}) is None
 
 
@@ -137,4 +137,4 @@ def test_llm_mock_uses_channel_without_sensitive_content():
     runner.run()
     check_season(runner)
     posts = [e for e in runner.event_bus.history if e.action == "forum_post"]
-    assert posts and not any(a["tipo"] == "comunicacao_sensivel" for r in runner.results for a in r["alerts"])
+    assert posts and not any(a["alert_type"] == "comunicacao_sensivel" for r in runner.results for a in r["alerts"])
