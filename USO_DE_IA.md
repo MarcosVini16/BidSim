@@ -27,8 +27,8 @@
 | Parte | Contribuição da IA | Revisão / decisão do autor |
 |---|---|---|
 | Modo aberto-fechado (encerramento aleatório, lance final até 10%) e placar anônimo | Implementação no `Tender` e nos três licitantes; fechado puro rebaixado a contrafactual após verificar o art. 56, §1º | ✅ Revisado e aceito |
-| Recurso (intenção, razões, contrarrazões, decisão, reabertura) | Protocolo `recurso`, regras no ambiente, decisão nos licitantes (BDI por valor esperado, LLM por saída estruturada) | _preencher_ |
-| Pregoeiro e Controle como BDI explícito | Reescrita com desejos, intenções, reconsideração e bibliotecas de planos; saneamento como política; suspeita e investigação no Controle | _preencher_ |
+| Recurso (intenção, razões, contrarrazões, decisão, reabertura) | Protocolo `recurso`, regras no ambiente, decisão nos licitantes (BDI por valor esperado, LLM por saída estruturada) | ✅ Revisado e aceito |
+| Pregoeiro e Controle como BDI explícito | Reescrita com desejos, intenções, reconsideração e bibliotecas de planos; saneamento como política; suspeita e investigação no Controle | ✅ Revisado e aceito |
 | Canal entre licitantes | Canal moderado pelo ambiente, prompt neutro, regra de comunicação sensível | ✅ Revisado e aceito |
 | Crenças do BDI | Separação piso × lance típico, dispersão, desistência antecipada com incerteza | ✅ Revisado e aceito |
 | Infraestrutura experimental | Runner YAML com números aleatórios comuns, análise pareada, cache em disco, teto e medidor do LLM, `scripts/validar_llm.py` | ✅ Revisado e aceito |
