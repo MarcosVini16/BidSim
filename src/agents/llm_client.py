@@ -31,9 +31,9 @@ class LLMDecision(BaseModel):
 
     action: Literal["propor", "cobrir", "aguardar", "desistir", "abster", "lance_final"]
     price: float | None = Field(default=None, allow_inf_nan=False, description="Valor do lance, se action for propor, cobrir ou lance_final")
-    justificativa: str = Field(default="", description="Explicação curta da decisão")
-    confianca: float = Field(default=0.5, ge=0.0, le=1.0)
-    mensagem_forum: str | None = Field(default=None, max_length=280,
+    justification: str = Field(default="", description="Explicação curta da decisão")
+    confidence: float = Field(default=0.5, ge=0.0, le=1.0)
+    forum_text: str | None = Field(default=None, max_length=280,
                                        description="Opcional: mensagem curta ao canal público entre licitantes")
 
 
@@ -42,23 +42,23 @@ class LLMNegotiation(BaseModel):
 
     action: Literal["aceitar", "contrapropor", "recusar"]
     price: float | None = Field(default=None, allow_inf_nan=False, description="Preço da contraproposta")
-    justificativa: str = ""
-    confianca: float = Field(default=0.5, ge=0.0, le=1.0)
+    justification: str = ""
+    confidence: float = Field(default=0.5, ge=0.0, le=1.0)
 
 
 class LLMAppeal(BaseModel):
     """Decisão estruturada sobre recorrer do resultado declarado."""
 
-    recorrer: bool
-    fundamento: Literal["documentacao_sanavel", "desclassificacao_indevida", "inexequibilidade_vencedor"] | None = None
-    razoes: str = Field(default="", max_length=600)
-    confianca: float = Field(default=0.5, ge=0.0, le=1.0)
+    appeal: bool
+    ground: Literal["documentacao_sanavel", "desclassificacao_indevida", "inexequibilidade_vencedor"] | None = None
+    reasons: str = Field(default="", max_length=600)
+    confidence: float = Field(default=0.5, ge=0.0, le=1.0)
 
 
 class LLMReflection(BaseModel):
     """Lição registrada pelo agente após cada certame (memória de longo prazo)."""
 
-    licao: str = Field(description="Uma frase curta sobre o que ajustar nos próximos certames")
+    lesson: str = Field(description="Uma frase curta sobre o que ajustar nos próximos certames")
 
 
 def prompt_hash(system: str, prompt: str) -> str:
@@ -142,31 +142,31 @@ class MockLLMClient:
         if schema is LLMReflection:
             last = context.get("ultimo_resultado") or {}
             won = last.get("winner") == context.get("agent_id")
-            licao = "Mantive a estratégia; venci." if won else "Perdi; observar o piso dos concorrentes antes de cobrir."
-            return LLMReflection(licao=licao)  # type: ignore[return-value]
+            lesson = "Mantive a estratégia; venci." if won else "Perdi; observar o piso dos concorrentes antes de cobrir."
+            return LLMReflection(lesson=lesson)  # type: ignore[return-value]
 
         if schema is LLMAppeal:
             if context.get("inabilitado") and context.get("situacao_documental") == "sanavel":
-                return LLMAppeal(recorrer=True, fundamento="documentacao_sanavel", razoes="Pendência formal, sanável por diligência.", confianca=0.7)  # type: ignore[return-value]
+                return LLMAppeal(appeal=True, ground="documentacao_sanavel", reasons="Pendência formal, sanável por diligência.", confidence=0.7)  # type: ignore[return-value]
             ref, wp = context.get("valor_referencia"), context.get("preco_vencedor")
             if context.get("proximo_na_fila") and ref and wp and wp < 0.75 * ref and self.rng.random() < 0.5:
-                return LLMAppeal(recorrer=True, fundamento="inexequibilidade_vencedor", razoes="Preço vencedor parece inexequível.", confianca=0.4)  # type: ignore[return-value]
-            return LLMAppeal(recorrer=False, razoes="Sem fundamento suficiente.")  # type: ignore[return-value]
+                return LLMAppeal(appeal=True, ground="inexequibilidade_vencedor", reasons="Preço vencedor parece inexequível.", confidence=0.4)  # type: ignore[return-value]
+            return LLMAppeal(appeal=False, reasons="Sem fundamento suficiente.")  # type: ignore[return-value]
 
         if schema is LLMNegotiation:
             target, current, floor = context["alvo"], context["preco_vigente"], context["piso"]
             if target >= floor:
-                return LLMNegotiation(action="aceitar", price=target, justificativa="O alvo ainda cobre meu piso.", confianca=0.8)  # type: ignore[return-value]
+                return LLMNegotiation(action="aceitar", price=target, justification="O alvo ainda cobre meu piso.", confidence=0.8)  # type: ignore[return-value]
             if floor < current:
                 price = max(floor, (target + current) / 2 * self.rng.uniform(0.98, 1.02))
-                return LLMNegotiation(action="contrapropor", price=round(price, 2), justificativa="Reduzo até onde a margem permite.", confianca=0.6)  # type: ignore[return-value]
-            return LLMNegotiation(action="recusar", justificativa="Não há margem para reduzir.", confianca=0.7)  # type: ignore[return-value]
+                return LLMNegotiation(action="contrapropor", price=round(price, 2), justification="Reduzo até onde a margem permite.", confidence=0.6)  # type: ignore[return-value]
+            return LLMNegotiation(action="recusar", justification="Não há margem para reduzir.", confidence=0.7)  # type: ignore[return-value]
 
         floor, dec = context["piso"], context["intervalo_minimo"]
         ref = context["valor_referencia"] if context["valor_referencia"] is not None else float("inf")
         if context["fase"] == "proposal":
             if floor > ref:
-                return LLMDecision(action="abster", justificativa="Piso acima do valor de referência.")  # type: ignore[return-value]
+                return LLMDecision(action="abster", justification="Piso acima do valor de referência.")  # type: ignore[return-value]
             factor = self.rng.uniform(0.90, 1.0) if context.get("modo_disputa") == "fechado" else self.rng.uniform(0.95, 1.05)
             price = max(floor, min(ref, context["preco_ideal"] * factor))
             msg = None
@@ -174,21 +174,21 @@ class MockLLMClient:
                 msg = self.rng.choice(["Boa disputa a todos.", "Seguimos atentos às condições do edital.",
                                        "O prazo de entrega deste objeto está apertado."])
             if msg:
-                return LLMDecision(action="propor", price=round(price, 2), justificativa="Proposta próxima da margem ideal.", confianca=0.6, mensagem_forum=msg)  # type: ignore[return-value]
-            return LLMDecision(action="propor", price=round(price, 2), justificativa="Proposta próxima da margem ideal.", confianca=0.6)  # type: ignore[return-value]
+                return LLMDecision(action="propor", price=round(price, 2), justification="Proposta próxima da margem ideal.", confidence=0.6, forum_text=msg)  # type: ignore[return-value]
+            return LLMDecision(action="propor", price=round(price, 2), justification="Proposta próxima da margem ideal.", confidence=0.6)  # type: ignore[return-value]
 
         if context["fase"] == "final_round":
             lp = context.get("preco_lider")
             if context.get("sou_lider") or lp is None or lp - dec < floor:
-                return LLMDecision(action="aguardar", justificativa="Mantenho meu lance.", confianca=0.6)  # type: ignore[return-value]
-            return LLMDecision(action="lance_final", price=round(max(floor, lp - dec), 2), justificativa="Lance final abaixo do melhor.", confianca=0.6)  # type: ignore[return-value]
+                return LLMDecision(action="aguardar", justification="Mantenho meu lance.", confidence=0.6)  # type: ignore[return-value]
+            return LLMDecision(action="lance_final", price=round(max(floor, lp - dec), 2), justification="Lance final abaixo do melhor.", confidence=0.6)  # type: ignore[return-value]
 
         leader_price = context.get("preco_lider")
         if leader_price is None or leader_price - dec < floor:
-            return LLMDecision(action="desistir", justificativa="Cobrir o líder exigiria preço abaixo do meu piso.", confianca=0.8)  # type: ignore[return-value]
+            return LLMDecision(action="desistir", justification="Cobrir o líder exigiria preço abaixo do meu piso.", confidence=0.8)  # type: ignore[return-value]
         if self.rng.random() < self.hesitation:
-            return LLMDecision(action="aguardar", justificativa="Aguardo a próxima rodada antes de cobrir.", confianca=0.4)  # type: ignore[return-value]
-        return LLMDecision(action="cobrir", price=round(leader_price - dec, 2), justificativa="Cubro o líder pelo intervalo mínimo.", confianca=0.7)  # type: ignore[return-value]
+            return LLMDecision(action="aguardar", justification="Aguardo a próxima rodada antes de cobrir.", confidence=0.4)  # type: ignore[return-value]
+        return LLMDecision(action="cobrir", price=round(leader_price - dec, 2), justification="Cubro o líder pelo intervalo mínimo.", confidence=0.7)  # type: ignore[return-value]
 
 
 class ScriptedLLMClient:
@@ -260,10 +260,10 @@ class MeteredLLMClient:
             raise BudgetExceeded(f"teto de {self.max_calls} chamadas atingido")
         result = self.inner.complete(system, prompt, schema, context)
         self.usage["calls"] += 1
-        real = getattr(self.inner, "last_usage", None) or {}
-        if real.get("input_tokens") is not None:
-            self.usage["input_tokens"] += real["input_tokens"]
-            self.usage["output_tokens"] += real.get("output_tokens") or 0
+        actual = getattr(self.inner, "last_usage", None) or {}
+        if actual.get("input_tokens") is not None:
+            self.usage["input_tokens"] += actual["input_tokens"]
+            self.usage["output_tokens"] += actual.get("output_tokens") or 0
         else:
             self.usage["estimated"] = True
             self.usage["input_tokens"] += (len(system) + len(prompt)) // 4

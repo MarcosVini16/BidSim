@@ -32,16 +32,16 @@ T95 = {1: 12.706, 2: 4.303, 3: 3.182, 4: 2.776, 5: 2.571, 6: 2.447, 7: 2.365, 8:
        25: 2.060, 30: 2.042, 40: 2.021, 60: 2.000, 120: 1.980}
 
 METRICS = {
-    "eficiencia": "fração dos certames adjudicados vencidos pelo licitante de menor custo real",
-    "desagio_pct": "deságio médio (%) sobre o valor de referência",
-    "lucro_vencedor": "lucro real médio do vencedor por certame",
-    "prejuizo": "fração dos contratos com lucro real negativo",
-    "fracasso": "fração de certames desertos ou fracassados",
-    "vicio": "fração de certames adjudicados com vício",
-    "recursos": "recursos por certame",
-    "recursos_providos": "fração dos recursos providos",
-    "alertas": "alertas do Controle por certame",
-    "mensagens_canal": "mensagens no canal por certame",
+    "efficiency": "fração dos certames adjudicados vencidos pelo licitante de menor custo real",
+    "discount_pct": "deságio médio (%) sobre o valor de referência",
+    "winner_profit": "lucro real médio do vencedor por certame",
+    "loss_rate": "fração dos contratos com lucro real negativo",
+    "failure_rate": "fração de certames desertos ou fracassados",
+    "flaw_rate": "fração de certames adjudicados com vício",
+    "appeals_per_tender": "recursos por certame",
+    "appeals_granted_share": "fração dos recursos providos",
+    "alerts_per_tender": "alertas do Controle por certame",
+    "channel_posts_per_tender": "mensagens no canal por certame",
 }
 
 
@@ -87,16 +87,16 @@ def season_metrics(rows: list[dict]) -> dict[str, float]:
     appeals = sum(int(r.get("n_appeals") or 0) for r in rows)
     granted = sum(int(r.get("n_appeals_granted") or 0) for r in rows)
     return {
-        "eficiencia": statistics.mean(int(r["efficient"]) for r in adj) if adj else float("nan"),
-        "desagio_pct": statistics.mean(num(r["desagio_pct"]) for r in adj) if adj else float("nan"),
-        "lucro_vencedor": statistics.mean(num(r["profit_true"]) for r in adj) if adj else float("nan"),
-        "prejuizo": statistics.mean(num(r["profit_true"]) < 0 for r in adj) if adj else float("nan"),
-        "fracasso": sum(r["status"] in ("deserto", "fracassado") for r in rows) / n,
-        "vicio": sum(r["status"] == "adjudicado_com_vicio" for r in rows) / n,
-        "recursos": appeals / n,
-        "recursos_providos": granted / appeals if appeals else float("nan"),
-        "alertas": sum(len([a for a in r["alerts"].split(";") if a]) for r in rows) / n,
-        "mensagens_canal": sum(int(r.get("n_forum_posts") or 0) for r in rows) / n,
+        "efficiency": statistics.mean(int(r["efficient"]) for r in adj) if adj else float("nan"),
+        "discount_pct": statistics.mean(num(r["discount_pct"]) for r in adj) if adj else float("nan"),
+        "winner_profit": statistics.mean(num(r["profit_true"]) for r in adj) if adj else float("nan"),
+        "loss_rate": statistics.mean(num(r["profit_true"]) < 0 for r in adj) if adj else float("nan"),
+        "failure_rate": sum(r["status"] in ("deserto", "fracassado") for r in rows) / n,
+        "flaw_rate": sum(r["status"] == "adjudicado_com_vicio" for r in rows) / n,
+        "appeals_per_tender": appeals / n,
+        "appeals_granted_share": granted / appeals if appeals else float("nan"),
+        "alerts_per_tender": sum(len([a for a in r["alerts"].split(";") if a]) for r in rows) / n,
+        "channel_posts_per_tender": sum(int(r.get("n_forum_posts") or 0) for r in rows) / n,
     }
 
 
@@ -148,7 +148,7 @@ def main(argv=None):
         for m in METRICS:
             mean, sd, lo, hi = mean_ci([season[(arm, s)][m] for s in seeds if (arm, s) in season])
             row.update({f"{m}": mean, f"{m}_sd": sd, f"{m}_ci_lo": lo, f"{m}_ci_hi": hi})
-        row["n_sementes"] = sum((arm, s) in season for s in seeds)
+        row["n_seeds"] = sum((arm, s) in season for s in seeds)
         summary.append(row)
 
     # ---- por tipo de licitante
@@ -167,9 +167,9 @@ def main(argv=None):
         profit = [statistics.mean(c["profit"]) for c in per_seed.values()]
         sm, _, slo, shi = mean_ci(share)
         pm, _, plo, phi = mean_ci(profit)
-        by_kind.append({"arm": arm, **arm_labels[arm], "kind": kind, "n_agentes": next(iter(per_seed.values()))["n"],
-                        "participacao_vitorias": sm, "pv_ci_lo": slo, "pv_ci_hi": shi,
-                        "lucro_por_agente": pm, "lucro_ci_lo": plo, "lucro_ci_hi": phi})
+        by_kind.append({"arm": arm, **arm_labels[arm], "kind": kind, "n_agents": next(iter(per_seed.values()))["n"],
+                        "win_share": sm, "win_share_ci_lo": slo, "win_share_ci_hi": shi,
+                        "profit_per_agent": pm, "profit_ci_lo": plo, "profit_ci_hi": phi})
 
     # ---- comparações pareadas por fator
     rng = random.Random(0)
@@ -185,9 +185,9 @@ def main(argv=None):
                 for m in METRICS:
                     diffs = [season[(ab, s)][m] - season[(aa, s)][m] for s in seeds if (aa, s) in season and (ab, s) in season]
                     mean, lo, hi, p = paired_test(diffs, rng)
-                    comps.append({"fator": f, "fixos": "; ".join(f"{g}={v}" for g, v in zip(others, key)) or "—",
-                                  "nivel_a": la, "nivel_b": lb, "metrica": m, "dif_b_menos_a": mean,
-                                  "ic_lo": lo, "ic_hi": hi, "p_permutacao": p, "n_sementes": len(diffs)})
+                    comps.append({"factor": f, "fixed": "; ".join(f"{g}={v}" for g, v in zip(others, key)) or "—",
+                                  "level_a": la, "level_b": lb, "metric": m, "diff_b_minus_a": mean,
+                                  "ci_lo": lo, "ci_hi": hi, "p_permutation": p, "n_seeds": len(diffs)})
 
     for name, rows in (("summary.csv", summary), ("by_kind.csv", by_kind), ("comparisons.csv", comps)):
         if rows:
@@ -205,21 +205,21 @@ def main(argv=None):
              "|" + " --- |" * (len(factors) + 6)]
     for r in summary:
         cells = [r[f] for f in factors]
-        for m, nd in (("eficiencia", 2), ("desagio_pct", 1), ("lucro_vencedor", 1), ("prejuizo", 2), ("recursos", 2), ("alertas", 2)):
+        for m, nd in (("efficiency", 2), ("discount_pct", 1), ("winner_profit", 1), ("loss_rate", 2), ("appeals_per_tender", 2), ("alerts_per_tender", 2)):
             cells.append(f"{fmt(r[m], nd)} [{fmt(r[m + '_ci_lo'], nd)}; {fmt(r[m + '_ci_hi'], nd)}]")
         lines.append("| " + " | ".join(cells) + " |")
     lines += ["", "## Por tipo de licitante", "", "| " + " | ".join(factors + ["tipo", "nº", "participação nas vitórias", "lucro por agente"]) + " |",
               "|" + " --- |" * (len(factors) + 4)]
     for r in by_kind:
-        lines.append("| " + " | ".join([r[f] for f in factors] + [r["kind"], str(r["n_agentes"]),
-                                       f"{fmt(r['participacao_vitorias'], 2)} [{fmt(r['pv_ci_lo'], 2)}; {fmt(r['pv_ci_hi'], 2)}]",
-                                       f"{fmt(r['lucro_por_agente'], 1)} [{fmt(r['lucro_ci_lo'], 1)}; {fmt(r['lucro_ci_hi'], 1)}]"]) + " |")
+        lines.append("| " + " | ".join([r[f] for f in factors] + [r["kind"], str(r["n_agents"]),
+                                       f"{fmt(r['win_share'], 2)} [{fmt(r['win_share_ci_lo'], 2)}; {fmt(r['win_share_ci_hi'], 2)}]",
+                                       f"{fmt(r['profit_per_agent'], 1)} [{fmt(r['profit_ci_lo'], 1)}; {fmt(r['profit_ci_hi'], 1)}]"]) + " |")
     lines += ["", "## Comparações pareadas (b − a), eficiência e deságio", "",
               "| fator | demais fatores | a | b | métrica | diferença | IC 95% | p |", "| --- | --- | --- | --- | --- | --- | --- | --- |"]
     for c in comps:
-        if c["metrica"] in ("eficiencia", "desagio_pct"):
-            lines.append(f"| {c['fator']} | {c['fixos']} | {c['nivel_a']} | {c['nivel_b']} | {c['metrica']} | "
-                         f"{fmt(c['dif_b_menos_a'])} | [{fmt(c['ic_lo'])}; {fmt(c['ic_hi'])}] | {fmt(c['p_permutacao'])} |")
+        if c["metric"] in ("efficiency", "discount_pct"):
+            lines.append(f"| {c['factor']} | {c['fixed']} | {c['level_a']} | {c['level_b']} | {c['metric']} | "
+                         f"{fmt(c['diff_b_minus_a'])} | [{fmt(c['ci_lo'])}; {fmt(c['ci_hi'])}] | {fmt(c['p_permutation'])} |")
     lines += ["", "Métricas:", ""] + [f"- `{k}`: {v}" for k, v in METRICS.items()]
     (folder / "summary.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     print("\n".join(lines[:12 + len(summary)]))
@@ -233,7 +233,7 @@ def figures(folder: Path, summary: list[dict], factors: list[str]):
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    for m, title in (("eficiencia", "Eficiência alocativa por braço"), ("desagio_pct", "Deságio médio (%) por braço")):
+    for m, title in (("efficiency", "Eficiência alocativa por braço"), ("discount_pct", "Deságio médio (%) por braço")):
         fig, ax = plt.subplots(figsize=(7.5, 0.5 + 0.45 * len(summary)))
         labels = [" · ".join(r[f] for f in factors) or r["arm"] for r in summary]
         ys = range(len(summary))

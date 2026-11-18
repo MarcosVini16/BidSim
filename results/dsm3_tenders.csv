@@ -1,4 +1,4 @@
-config,seed,tender,mode,status,winner,winner_kind,price,price_after_dispute,benchmark,desagio_pct,cheapest_true,efficient,winner_true_cost,profit_true,n_participants,negotiated,price_cut_by_negotiation,n_disqualified,n_inhabilitated,n_appeals,n_appeals_granted,alerts
+config,seed,tender,mode,status,winner,winner_kind,price,price_after_dispute,benchmark,discount_pct,cheapest_true,efficient,winner_true_cost,profit_true,n_participants,negotiated,price_cut_by_negotiation,n_disqualified,n_inhabilitated,n_appeals,n_appeals_granted,alerts
 A_aberto,0,1,aberto,adjudicado,3,bdi,804.82,821.24,1000.0,19.52,3,1,720.99,83.83,5,1,16.42,0,0,0,0,
 A_aberto,0,2,aberto,adjudicado,2,reativo,802.79,819.17,1000.0,19.72,2,1,746.92,55.87,5,1,16.38,0,0,0,0,
 A_aberto,0,3,aberto,adjudicado,2,reativo,745.41,747.39,1000.0,25.46,2,1,709.91,35.5,5,1,1.98,0,0,0,0,

@@ -24,7 +24,7 @@ def test_trivial_open_mode_is_competitive_and_efficient():
     for r, n in zip(results, runner.logs):
         cheapest = min(n.true_costs.values())
         assert n.true_costs[r["winner"]] <= cheapest + runner.config.minimum_decrement
-    assert min(r["desagio_pct"] for r in results) > 5
+    assert min(r["discount_pct"] for r in results) > 5
 
 
 def test_trivial_sealed_mode_runs_and_strategy_changes_the_winner():
@@ -88,7 +88,7 @@ def test_planted_collusion_detected_and_legitimate_rotation_not():
     r2, _ = scenarios.capacity_rotation()
     r2.run()
     check_season(r2)
-    flagged = lambda rn: any(a["tipo"] == "rodizio_vencedores" for r in rn.results for a in r["alerts"])  # noqa: E731
+    flagged = lambda rn: any(a["alert_type"] == "rodizio_vencedores" for r in rn.results for a in r["alerts"])  # noqa: E731
     assert flagged(r1) and not flagged(r2)
 
 

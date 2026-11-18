@@ -1,6 +1,6 @@
 # Resumo das evidências do DSM3
 
-Gerado por `experiments/dsm3_evidencias.py --tenders 30 --seeds 10` (licitante LLM = mock). Eficiência = média ± desvio-padrão entre sementes.
+Gerado por `experiments/dsm3_evidence.py --tenders 30 --seeds 10` (licitante LLM = mock). Eficiência = média ± desvio-padrão entre sementes.
 
 | Configuração | Certames | Eficiência alocativa | Deságio médio (%) | Lucro real < 0 | Negociação reduziu preço | Desclassif./inabilit. | Recursos (providos) | Alertas (tipos) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |

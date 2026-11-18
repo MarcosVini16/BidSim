@@ -14,7 +14,7 @@ Formato do YAML (ver ``experiments/exemplo.yaml``)::
       population: {reativo: 2, bdi: 2, llm: 1}
       tender: {dispute_mode: aberto_fechado}
       market: {cost_model: uniforme}
-      pregoeiro: {sanear: false}
+      auctioneer: {cure_defects: false}
       bidders: {bdi: {learning_rate: 0.5}}
     factors:                      # produto cartesiano; chave = caminho com pontos
       tender.dispute_mode: [aberto, aberto_fechado]
@@ -120,8 +120,8 @@ def build_runner(cfg: dict, seed: int, n_tenders: int, llm: str, llm_cache: str 
                                  max_calls=llm_max_calls if llm != "mock" else None)
     runner, bidders = build_demo(
         n_tenders, seed, llm, None, bool(cfg.get("reflect", False)), mode=tender.dispute_mode,
-        judgement=tender.judgement_mode, with_controle=cfg.get("controle", True), market=market, config=tender,
-        kinds=tuple(kinds), bidder_params=cfg.get("bidders"), pregoeiro_params=cfg.get("pregoeiro"), llm_client=client,
+        judgement=tender.judgement_mode, with_auditor=cfg.get("auditor", True), market=market, config=tender,
+        kinds=tuple(kinds), bidder_params=cfg.get("bidders"), auctioneer_params=cfg.get("auctioneer"), llm_client=client,
         base_costs=cfg.get("base_costs"))
     return runner, bidders, client
 
@@ -149,7 +149,7 @@ def run_season(job: dict) -> dict:
         tenders.append({
             **base, "tender": r["tender_id"], "status": r["status"], "winner": w, "winner_kind": kinds.get(w, ""),
             "price": r["price"], "price_after_dispute": r["price_after_dispute"], "benchmark": r["benchmark"],
-            "desagio_pct": r["desagio_pct"], "cheapest_true": cheapest,
+            "discount_pct": r["discount_pct"], "cheapest_true": cheapest,
             "cheapest_kind": kinds.get(cheapest, ""), "efficient": int(w == cheapest) if w is not None else "",
             "min_true_cost": min(nat.true_costs.values()) if nat.true_costs else "",
             "winner_true_cost": nat.true_costs.get(w, ""),
@@ -159,8 +159,8 @@ def run_season(job: dict) -> dict:
             "n_disqualified": len(r["disqualified"]), "n_inhabilitated": len(r["inhabilitated"]),
             "n_appeals": len(r.get("appeals", [])),
             "n_appeals_granted": sum(a["outcome"] == "provido" for a in r.get("appeals", [])),
-            "common_shock": nat.common_shock, "atos_nao_praticados": ";".join(r.get("atos_nao_praticados", [])),
-            "alerts": ";".join(a["tipo"] for a in r.get("alerts", [])),
+            "common_shock": nat.common_shock, "missing_acts": ";".join(r.get("missing_acts", [])),
+            "alerts": ";".join(a["alert_type"] for a in r.get("alerts", [])),
             "n_forum_posts": sum(1 for e in hist if e.tender_id == r["tender_id"] and e.action == "forum_post"),
         })
         for e in proposals.get(r["tender_id"], []):

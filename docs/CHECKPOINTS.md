@@ -7,7 +7,7 @@ Situação na entrega do DSM3. ✅ concluído · 🟡 parcial · ⬜ pendente ·
 | CP1 | Cenário e justificativa | ✅ | Relatório do DSM1; `README.md` | Problema, motivação e hipótese de adequação a SMA no DSM1 |
 | CP2 | Requisitos, objetivos e papéis | ✅ | `docs/requirements.md`, `roles.yaml`, `docs/formal_model.md` §2 | Cada requisito aponta para implementação e teste |
 | CP3 | Modelo formal e protocolos | ✅ | `docs/formal_model.md`, `protocols.yaml`, `metrics.yaml`, `docs/protocolo.md`, `src/protocol.py` | `tests/protocol/test_protocol_contract.py`: nominal aceito, fora de ordem rejeitado, consistência YAML × catálogo |
-| CP4 | Repositório, ambiente e linha de base | ✅ | `src/runner.py`, `uv.lock`, semente; linha de base = julgamento pela regra (`--sem-pregoeiro`), licitante reativo e população homogênea de reativos | `test_same_seed_is_reproducible`, `test_same_seed_same_season_including_alerts` |
+| CP4 | Repositório, ambiente e linha de base | ✅ | `src/runner.py`, `uv.lock`, semente; linha de base = julgamento pela regra (`--no-auctioneer`), licitante reativo e população homogênea de reativos | `test_same_seed_is_reproducible`, `test_same_seed_same_season_including_alerts` |
 | CP5 | Comunicação multiagente | ✅ | `src/env/event_bus.py` (`Port`, catálogo, `READ_POLICY`, destinatário), `conversation_id`, prazos | `tests/env/test_event_bus.py`, `tests/adversarial/` (testes negativos) |
 | CP6 | Coordenação | ✅ | Estigmergia (placar/fases), negociação Pregoeiro ↔ licitante, convocação do próximo, recurso, canal moderado, planos BDI | `tests/agents/test_pregoeiro.py`, `tests/e2e/` |
 | CP7 | Tools | ➖ | — | O domínio não exige tools externas; o LLM é provedor opcional, não tool. Registrado como limitação |
@@ -16,4 +16,4 @@ Situação na entrega do DSM3. ✅ concluído · 🟡 parcial · ⬜ pendente ·
 | CP10 | Segurança e observabilidade | ✅ | `docs/threat_model.md`, permissões no barramento, triagem no `Tender`, guardrails do LLM, ata com `rationale` | `tests/adversarial/test_adversarial.py` (40 testes): ação bloqueada antes do efeito |
 | CP11 | Testes | ✅ | `tests/` por grupo: unit, protocol, adversarial, e2e, fault; `tests/invariants.py` | `uv run pytest` → 183 aprovados, 1 pulado (Agno não instalado) |
 | CP12 | Experimentos e avaliação | 🟡 | Infraestrutura pronta: `experiments/run.py` (YAML, números aleatórios comuns), `experiments/analyze.py` (IC 95%, comparações pareadas), `docs/experimentos.md`; evidência do DSM3 em `results/` | Falta executar o desenho do DSM4 (com LLM real) e interpretar |
-| CP13 | Integração, documentação e apresentação | 🟡 | `README.md`, `docs/`, `USO_DE_IA.md`, `scripts/empacotar.sh` | Falta relatório final e resultado experimental do DSM4 |
+| CP13 | Integração, documentação e apresentação | 🟡 | `README.md`, `docs/`, `USO_DE_IA.md`, `scripts/package.sh` | Falta relatório final e resultado experimental do DSM4 |

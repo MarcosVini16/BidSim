@@ -9,7 +9,7 @@ def test_public_subscriber_does_not_see_rationale_but_audit_does():
     bus = EventBus(recorder=recorded.append)
     bidder = bus.register(3, Role.BIDDER)
     other = bus.register(7, Role.BIDDER)
-    auditor = bus.register(8, Role.CONTROLE)
+    auditor = bus.register(8, Role.AUDITOR)
     other.subscribe("bidder_status")
     auditor.subscribe("bidder_status", "audit")
 
@@ -23,7 +23,7 @@ def test_public_subscriber_does_not_see_rationale_but_audit_does():
 
 def test_audit_only_events_are_not_delivered_to_public_subscribers():
     bus = EventBus()
-    p = bus.register(1, Role.PREGOEIRO)
+    p = bus.register(1, Role.AUCTIONEER)
     p.subscribe("tender_result")
     bus.env.publish("tender_result", {}, "", visibility="audit")
     assert p.drain() == []
@@ -59,9 +59,9 @@ def test_registration_rules():
 
 def test_private_act_reaches_only_recipient_and_audit():
     bus = EventBus()
-    preg = bus.register(9, Role.PREGOEIRO)
+    preg = bus.register(9, Role.AUCTIONEER)
     a, b = bus.register(1, Role.BIDDER), bus.register(2, Role.BIDDER)
-    aud = bus.register(8, Role.CONTROLE)
+    aud = bus.register(8, Role.AUDITOR)
     for p in (a, b):
         p.subscribe("judgement")
     aud.subscribe("judgement", "audit")

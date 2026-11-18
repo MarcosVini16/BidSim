@@ -2,16 +2,16 @@
 
 Roda temporadas em cinco configurações e grava, em ``results/``:
 
-- ``dsm3_certames.csv``: uma linha por certame (vencedor, preços, eficiência, lucro real,
+- ``dsm3_tenders.csv``: uma linha por certame (vencedor, preços, eficiência, lucro real,
   negociação, eliminações, alertas);
-- ``dsm3_propostas.csv``: uma linha por proposta inicial (custo real e estimado, margem, plano);
-- ``dsm3_resumo.md``: tabela-resumo por configuração.
+- ``dsm3_bids.csv``: uma linha por proposta inicial (custo real e estimado, margem, plano);
+- ``dsm3_summary.md``: tabela-resumo por configuração.
 
 Os custos verdadeiros vêm do registro da natureza (``Runner.logs``), que os agentes não veem.
 O licitante LLM usa o ``MockLLMClient`` (sem rede): ele imita respostas e **não** vale como
 resultado sobre LLMs. Uso:
 
-    uv run python -m experiments.dsm3_evidencias [--tenders 30] [--seeds 10]
+    uv run python -m experiments.dsm3_evidence [--tenders 30] [--seeds 10]
 """
 
 import argparse
@@ -64,7 +64,7 @@ def run(n_tenders: int, seeds: int):
                     "config": name, "seed": seed, "tender": tid, "mode": r["dispute_mode"], "status": r["status"],
                     "winner": w, "winner_kind": kinds.get(w, ""), "price": r["price"],
                     "price_after_dispute": r["price_after_dispute"], "benchmark": r["benchmark"],
-                    "desagio_pct": r["desagio_pct"], "cheapest_true": cheapest,
+                    "discount_pct": r["discount_pct"], "cheapest_true": cheapest,
                     "efficient": int(w == cheapest) if w is not None else "",
                     "winner_true_cost": nat.true_costs.get(w, ""),
                     "profit_true": round(r["price"] - nat.true_costs[w], 2) if w is not None else "",
@@ -73,7 +73,7 @@ def run(n_tenders: int, seeds: int):
                     "n_disqualified": len(r["disqualified"]), "n_inhabilitated": len(r["inhabilitated"]),
                     "n_appeals": len(r.get("appeals", [])),
                     "n_appeals_granted": sum(a["outcome"] == "provido" for a in r.get("appeals", [])),
-                    "alerts": ";".join(a["tipo"] for a in r.get("alerts", [])),
+                    "alerts": ";".join(a["alert_type"] for a in r.get("alerts", [])),
                 })
                 for e in hist:
                     if e.tender_id == tid and e.action == "initial_proposal":
@@ -109,7 +109,7 @@ def summary(tender_rows) -> str:
             per_seed[r["seed"]].append(r["efficient"])
         effs = [sum(v) / len(v) for v in per_seed.values()]
         eff = f"{statistics.mean(effs):.0%} ± {statistics.pstdev(effs):.0%}"
-        des = statistics.mean(r["desagio_pct"] for r in adj)
+        des = statistics.mean(r["discount_pct"] for r in adj)
         loss = sum(r["profit_true"] < 0 for r in adj) / len(adj)
         cut = sum((r["price_cut_by_negotiation"] or 0) > 0 for r in adj) / len(adj)
         elim = sum(r["n_disqualified"] + r["n_inhabilitated"] for r in rows)
@@ -131,12 +131,12 @@ def main():
     args = p.parse_args()
     OUT.mkdir(exist_ok=True)
     tender_rows, bid_rows = run(args.tenders, args.seeds)
-    write_csv(OUT / "dsm3_certames.csv", tender_rows)
-    write_csv(OUT / "dsm3_propostas.csv", bid_rows)
-    text = (f"# Resumo das evidências do DSM3\n\nGerado por `experiments/dsm3_evidencias.py --tenders {args.tenders} "
+    write_csv(OUT / "dsm3_tenders.csv", tender_rows)
+    write_csv(OUT / "dsm3_bids.csv", bid_rows)
+    text = (f"# Resumo das evidências do DSM3\n\nGerado por `experiments/dsm3_evidence.py --tenders {args.tenders} "
             f"--seeds {args.seeds}` (licitante LLM = mock). Eficiência = média ± desvio-padrão entre sementes.\n\n"
             + summary(tender_rows) + "\n")
-    (OUT / "dsm3_resumo.md").write_text(text, encoding="utf-8")
+    (OUT / "dsm3_summary.md").write_text(text, encoding="utf-8")
     print(text)
 
 

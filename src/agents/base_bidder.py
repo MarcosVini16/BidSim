@@ -196,19 +196,19 @@ class BaseBidder(Agent):
         elif floor < current - 0.005:
             self._reply(request, "counter_offer", Offer(price=round(floor, 2)), "Alvo abaixo do piso: contraproponho o piso.")
         else:
-            self._reply(request, "refuse_offer", Refusal(justificativa="Já estou no piso."), "Sem margem para reduzir.")
+            self._reply(request, "refuse_offer", Refusal(justification="Já estou no piso."), "Sem margem para reduzir.")
 
     def respond_diligence(self, request: Event):
         self._reply(request, "diligence_response",
-                    DiligenceResponse(declared_cost=round(self.cost, 2), justificativa="Planilha de custo estimado."),
+                    DiligenceResponse(declared_cost=round(self.cost, 2), justification="Planilha de custo estimado."),
                     "Declara o custo estimado da empresa.")
 
     def respond_habilitation(self, request: Event):
         docs = ["contrato_social", "regularidade_fiscal", "atestado_tecnico"]
         pend = [] if self.doc_status == "ok" else (["certidao_vencida"] if self.doc_status == "sanavel" else ["atestado_tecnico"])
         self._reply(request, "habilitation_docs",
-                    HabilitationDocs(complete=self.doc_status == "ok", documentos=[d for d in docs if d not in pend],
-                                     pendencias=pend, sanavel=self.doc_status == "sanavel"),
+                    HabilitationDocs(complete=self.doc_status == "ok", documents=[d for d in docs if d not in pend],
+                                     pending_items=pend, curable=self.doc_status == "sanavel"),
                     "Entrega a documentação disponível.")
 
     # ------------------------------------------------------------ recurso
@@ -218,10 +218,10 @@ class BaseBidder(Agent):
             self.goals.remove("consider_appeal")
             decision = self.decide_appeal(self.beliefs.get("declared") or {})
             if decision is not None:
-                ground, razoes, rationale = decision
+                ground, reasons, rationale = decision
                 cid = f"t{tid}-recurso-{self.agent_id}"
                 if self.port.publish("appeal_intent", AppealIntent(ground=ground), rationale, conversation_id=cid):
-                    self.port.publish("appeal_reasons", AppealReasons(ground=ground, razoes=razoes[:600]), rationale,
+                    self.port.publish("appeal_reasons", AppealReasons(ground=ground, reasons=reasons[:600]), rationale,
                                       conversation_id=cid)
                     self.my_appeal = {"cid": cid, "ground": ground}
                     self.appeals_filed += 1
@@ -230,7 +230,7 @@ class BaseBidder(Agent):
         declared = self.beliefs.get("declared") or {}
         for e in pending:
             if e.action == "appeal_reasons" and declared.get("winner") == self.agent_id and e.agent_id != self.agent_id:
-                self.port.publish("counter_reasons", CounterReasons(razoes=self.counter_reasons_text(e)),
+                self.port.publish("counter_reasons", CounterReasons(reasons=self.counter_reasons_text(e)),
                                   "Contrarrazões do vencedor declarado.", conversation_id=e.conversation_id)
             elif e.action in ("appeal_granted", "appeal_denied") and e.content.appellant == self.agent_id:
                 granted = e.action == "appeal_granted"

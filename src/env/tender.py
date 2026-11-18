@@ -43,7 +43,7 @@ class TenderConfig:
     dispute_mode: DisputeMode = "aberto"  # "fechado" puro é contrafactual (vedado no pregão: art. 56 §1º)
     confidential_benchmark: bool = False  # orçamento sigiloso (art. 24): só o Pregoeiro conhece
     exequibility_threshold: float = 0.75  # fração do valor de referência abaixo da qual há diligência
-    judgement_mode: Literal["pregoeiro", "regra"] = "pregoeiro"  # "regra" = linha de base do DSM2
+    judgement_mode: Literal["auctioneer", "rule"] = "auctioneer"  # "regra" = linha de base do DSM2
     anonymous_board: bool = False  # placar sem identidade (pseudônimo por certame)
     communication_channel: bool = False  # canal de mensagens entre licitantes
     max_forum_messages: int = 2  # por licitante e por certame
@@ -130,7 +130,7 @@ class Tender:
         self.rejections.append({"evt_id": event.evt_id, "agent_id": event.agent_id, "act": event.action, "reason": reason})
         content = {"bidder": event.agent_id, "act": event.action, "price": bid_price(event.content), "reason": reason}
         role = self.event_bus.role_of(event.agent_id)
-        if role in (Role.BIDDER, Role.PREGOEIRO) and event.agent_id != ENVIRONMENT_ID:
+        if role in (Role.BIDDER, Role.AUCTIONEER) and event.agent_id != ENVIRONMENT_ID:
             if act == "bid_rejected" and role != Role.BIDDER:
                 act = "act_rejected"
             self._publish(act, content, f"Ato recusado: {reason}", recipient=event.agent_id, in_reply_to=event.evt_id)
@@ -306,11 +306,11 @@ class Tender:
         if not reopened:
             self.ranking = sorted(self.leaderboard, key=lambda a: (self.leaderboard[a], self.bid_ticks[a]))
             self.prices = dict(self.leaderboard)
-        if self.config.judgement_mode == "regra":
+        if self.config.judgement_mode == "rule":
             self._adjudicate(self.ranking[0], "rule_judgement", "julgamento pela regra de menor preço (sem Pregoeiro)")
             return
         c = self.config
-        for _pid in self.event_bus.ids_with_role(Role.PREGOEIRO):
+        for _pid in self.event_bus.ids_with_role(Role.AUCTIONEER):
             self._publish("ranking", {
                 "tender_id": self.id,
                 "ranking": [[a, self.prices[a]] for a in self.ranking],
@@ -332,13 +332,13 @@ class Tender:
         if self.current_phase != Phase.JUDGEMENT:
             return self._reject(event, "ato de julgamento fora da fase de julgamento", "act_rejected")
         role = self.event_bus.role_of(event.agent_id)
-        if role not in (Role.BIDDER, Role.PREGOEIRO):
+        if role not in (Role.BIDDER, Role.AUCTIONEER):
             return self._reject(event, "papel sem ato de julgamento", "act_rejected")
         reason = self._screen(event, role)
         if reason:
             return self._reject(event, reason, "act_rejected")
-        bidder = event.recipient if role == Role.PREGOEIRO else event.agent_id
-        if role == Role.BIDDER and self.event_bus.role_of(event.recipient) != Role.PREGOEIRO:
+        bidder = event.recipient if role == Role.AUCTIONEER else event.agent_id
+        if role == Role.BIDDER and self.event_bus.role_of(event.recipient) != Role.AUCTIONEER:
             return self._reject(event, "resposta deve ser endereçada ao Pregoeiro", "act_rejected")
         if bidder not in self.ranking:
             return self._reject(event, f"licitante {bidder} não está na classificação", "act_rejected")
@@ -373,7 +373,7 @@ class Tender:
     def _on_decision(self, event: Event):
         if self.current_phase != Phase.JUDGEMENT:
             return self._reject(event, "decisão fora da fase de julgamento", "act_rejected")
-        reason = self._screen(event, Role.PREGOEIRO)
+        reason = self._screen(event, Role.AUCTIONEER)
         if reason:
             return self._reject(event, reason, "act_rejected")
         act, c = event.action, event.content
@@ -425,20 +425,20 @@ class Tender:
         return {
             "tender_id": self.id, "status": status, "dispute_mode": c.dispute_mode,
             "judgement_mode": c.judgement_mode, "winner": None, "price": None, "price_after_dispute": None,
-            "benchmark": c.benchmark_price, "desagio_pct": 0.0,
+            "benchmark": c.benchmark_price, "discount_pct": 0.0,
             "final_bids": dict(self.leaderboard), "final_prices": dict(self.prices),
             "participants": sorted(self.leaderboard), "ranking": list(self.ranking),
             "disqualified": dict(self.disqualified), "inhabilitated": dict(self.inhabilitated),
             "negotiated": sorted(self.negotiated), "diligenced": sorted(self.diligenced),
-            "appeals": [dict(v) for v in self.appeals.values()], "atos_nao_praticados": [],
+            "appeals": [dict(v) for v in self.appeals.values()], "missing_acts": [],
         }
 
     def _winner_result(self, winner: int, flaws: list[str] | None = None) -> dict:
         r = self._base_result("adjudicado_com_vicio" if flaws else "adjudicado")
         price = self.prices[winner]
         r.update(winner=winner, price=price, price_after_dispute=self.leaderboard[winner],
-                 desagio_pct=round(100 * (self.config.benchmark_price - price) / self.config.benchmark_price, 2),
-                 atos_nao_praticados=flaws or [])
+                 discount_pct=round(100 * (self.config.benchmark_price - price) / self.config.benchmark_price, 2),
+                 missing_acts=flaws or [])
         return r
 
     def _declare(self, winner: int | None, reason: str):
@@ -466,7 +466,7 @@ class Tender:
         remaining = self._remaining()
         if not remaining:
             r = self._base_result("fracassado")
-            r["atos_nao_praticados"] = ["declaracao_de_fracasso"]
+            r["missing_acts"] = ["declaracao_de_fracasso"]
             return self._finish(r, "judgement_timeout", "prazo de julgamento esgotado sem candidatos")
         first = remaining[0]
         flaws = []
@@ -478,7 +478,7 @@ class Tender:
         if self.prices[first] > self.config.benchmark_price + PRICE_EPS:
             # Sem Pregoeiro não há quem negocie: preço acima da referência não pode ser adjudicado
             r = self._base_result("fracassado")
-            r["atos_nao_praticados"] = flaws
+            r["missing_acts"] = flaws
             return self._finish(r, "judgement_timeout", "prazo esgotado; melhor preço acima da referência")
         self._adjudicate(first, "judgement_timeout", "prazo de julgamento esgotado; adjudicado pela regra de menor preço", flaws)
 
@@ -487,7 +487,7 @@ class Tender:
         if self.current_phase != Phase.APPEAL:
             return self._reject(event, "ato de recurso fora da fase de recurso", "act_rejected")
         role = self.event_bus.role_of(event.agent_id)
-        if role not in (Role.BIDDER, Role.PREGOEIRO):
+        if role not in (Role.BIDDER, Role.AUCTIONEER):
             return self._reject(event, "papel sem ato de recurso", "act_rejected")
         reason = self._screen(event, role)
         if reason:
@@ -565,7 +565,7 @@ class Tender:
 
     def _appeal_timeout(self):
         r = self.provisional
-        r["atos_nao_praticados"] = list(r.get("atos_nao_praticados", [])) + ["decisao_recurso"]
+        r["missing_acts"] = list(r.get("missing_acts", [])) + ["decisao_recurso"]
         if r["status"] == "adjudicado":
             r["status"] = "adjudicado_com_vicio"
         self._finish(r, "appeal_timeout", "prazo de recurso esgotado sem decisão")
@@ -574,7 +574,7 @@ class Tender:
     def _on_control(self, event: Event):
         if self.current_phase != Phase.CONTROL:
             return
-        if self._screen(event, Role.CONTROLE):
+        if self._screen(event, Role.AUDITOR):
             return
         if event.action == "alert":
             self.alerts.append({"evt_id": event.evt_id, **event.content.model_dump()})

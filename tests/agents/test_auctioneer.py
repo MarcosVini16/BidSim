@@ -1,6 +1,6 @@
 """Pregoeiro contra licitantes roteirizados: negociação, diligência, habilitação e convocação do próximo."""
 
-from src.agents.pregoeiro import Pregoeiro
+from src.agents.auctioneer import Auctioneer
 from src.models.acts import DiligenceResponse, HabilitationDocs, Offer, Refusal
 from src.phase import Phase
 from tests.helpers import Env
@@ -47,7 +47,7 @@ class Harness:
     def __init__(self, prices: dict[int, float], negotiation=None, habilitation=None, diligence=None, **cfg):
         cfg.setdefault("judgement_max_ticks", 60)
         self.env = Env(bidders=tuple(prices), **cfg)
-        self.preg = Pregoeiro(PREG, self.env.bus)
+        self.preg = Auctioneer(PREG, self.env.bus)
         self.handlers = {"negotiation_request": negotiation or {}, "habilitation_call": habilitation or {},
                          "diligence_request": diligence or {}}
         for b, p in prices.items():
@@ -137,7 +137,7 @@ def test_silence_times_out_negotiation_and_habilitation():
     assert close.content.outcome == "sem_acordo"
 
 
-def test_pregoeiro_never_publishes_phase_changes():
+def test_auctioneer_never_publishes_phase_changes():
     h = Harness({1: 900.0, 2: 950.0}, dispute_mode="fechado")
     h.run()
     assert all(e.agent_id == 0 for e in h.env.bus.history if e.action == "phase_change")

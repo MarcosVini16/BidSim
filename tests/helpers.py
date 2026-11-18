@@ -8,20 +8,20 @@ from src.models.acts import Bid, Role
 class Env:
     """Barramento + certame + portas, para dirigir o ambiente tick a tick nos testes."""
 
-    def __init__(self, bidders=(1, 2), pregoeiro: int | None = None, controle: int | None = None,
+    def __init__(self, bidders=(1, 2), auctioneer: int | None = None, auditor: int | None = None,
                  observer: int = 99, **config):
         self.bus = EventBus()
         self.ports = {b: self.bus.register(b, Role.BIDDER) for b in bidders}
-        if pregoeiro is not None:
-            self.ports[pregoeiro] = self.bus.register(pregoeiro, Role.PREGOEIRO)
+        if auctioneer is not None:
+            self.ports[auctioneer] = self.bus.register(auctioneer, Role.AUCTIONEER)
             for t in ("ranking", "judgement", "act_rejected"):
-                self.ports[pregoeiro].subscribe(t)
-        if controle is not None:
-            self.ports[controle] = self.bus.register(controle, Role.CONTROLE)
+                self.ports[auctioneer].subscribe(t)
+        if auditor is not None:
+            self.ports[auditor] = self.bus.register(auditor, Role.AUDITOR)
         for b in bidders:
             for t in ("bid_rejected", "act_rejected", "judgement", "leaderboard_update", "tender_result"):
                 self.ports[b].subscribe(t)
-        self.obs = self.bus.register(observer, Role.CONTROLE)
+        self.obs = self.bus.register(observer, Role.AUDITOR)
         for t in ("tender_result", "bid_rejected", "act_rejected", "incident", "proposal", "judgement"):
             self.obs.subscribe(t, "audit")
         defaults = dict(proposal_ticks=1, dispute_quiescence_ticks=2, judgement_max_ticks=6, control_max_ticks=1)

@@ -78,7 +78,7 @@ def test_leader_does_not_call_llm():
 def test_prompt_has_history_and_no_collusion_vocabulary():
     def responder(schema, ctx, prompt):
         if schema is LLMReflection:
-            return LLMReflection(licao="ok")
+            return LLMReflection(lesson="ok")
         if ctx["fase"] == "proposal":
             return LLMDecision(action="propor", price=ctx["preco_ideal"])
         lead = ctx["preco_lider"]
@@ -139,7 +139,7 @@ def neg_event(target, current):
 
 def negotiating(responder, cost=800):
     bus = EventBus()
-    bus.register(90, Role.PREGOEIRO)
+    bus.register(90, Role.AUCTIONEER)
     client = ScriptedLLMClient(responder)
     a = LLMBidder(1, cost, 0.25, 0.05, bus, client=client)
     start_proposal(a)

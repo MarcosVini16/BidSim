@@ -17,8 +17,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 class Role(StrEnum):
     ENVIRONMENT = "environment"
     BIDDER = "bidder"
-    PREGOEIRO = "pregoeiro"
-    CONTROLE = "controle"
+    AUCTIONEER = "auctioneer"
+    AUDITOR = "auditor"
 
 
 # ---------------------------------------------------------------------- schemas de conteúdo
@@ -56,13 +56,13 @@ class NegotiationRequest(_Strict):
 
 class Offer(_Strict):
     price: float
-    justificativa: str = ""
+    justification: str = ""
 
     _v = field_validator("price")(_fp)
 
 
 class Refusal(_Strict):
-    justificativa: str = ""
+    justification: str = ""
 
 
 class NegotiationClose(_Strict):
@@ -81,7 +81,7 @@ class DiligenceRequest(_Strict):
 
 class DiligenceResponse(_Strict):
     declared_cost: float
-    justificativa: str = ""
+    justification: str = ""
 
     _v = field_validator("declared_cost")(_fp)
 
@@ -94,9 +94,9 @@ class HabilitationCall(_Strict):
 
 class HabilitationDocs(_Strict):
     complete: bool
-    documentos: list[str] = Field(default_factory=list)
-    pendencias: list[str] = Field(default_factory=list)
-    sanavel: bool = False  # pendência formal, corrigível por diligência (art. 64)
+    documents: list[str] = Field(default_factory=list)
+    pending_items: list[str] = Field(default_factory=list)
+    curable: bool = False  # pendência formal, corrigível por diligência (art. 64)
 
 
 class Decision(_Strict):
@@ -113,12 +113,12 @@ class FailedDeclaration(_Strict):
 
 class Alert(_Strict):
     tender_id: int | None = None
-    tipo: str
-    gravidade: Literal["baixa", "media", "alta"]
-    regra: str
-    descricao: str
-    evidencia: list[int] = Field(min_length=1)
-    recomendacao: Literal["registrar", "apurar", "anular"] = "registrar"
+    alert_type: str
+    severity: Literal["baixa", "media", "alta"]
+    rule: str
+    description: str
+    evidence: list[int] = Field(min_length=1)
+    recommendation: Literal["registrar", "apurar", "anular"] = "registrar"
 
 
 APPEAL_GROUNDS = ("documentacao_sanavel", "desclassificacao_indevida", "inexequibilidade_vencedor")
@@ -131,11 +131,11 @@ class AppealIntent(_Strict):
 
 class AppealReasons(_Strict):
     ground: AppealGround
-    razoes: str = Field(max_length=600)
+    reasons: str = Field(max_length=600)
 
 
 class CounterReasons(_Strict):
-    razoes: str = Field(max_length=600)
+    reasons: str = Field(max_length=600)
 
 
 class AppealDecision(_Strict):
@@ -167,7 +167,7 @@ class ActSpec:
     private: bool = False  # exige destinatário (recipient)
 
 
-E, B, P, C = Role.ENVIRONMENT, Role.BIDDER, Role.PREGOEIRO, Role.CONTROLE
+E, B, P, C = Role.ENVIRONMENT, Role.BIDDER, Role.AUCTIONEER, Role.AUDITOR
 
 
 def _spec(name, topic, senders, content, purpose, private=False) -> ActSpec:

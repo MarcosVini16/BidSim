@@ -19,7 +19,7 @@ ciclo BDI, com planos determinísticos (normas do edital e da lei):
   inexequibilidade do vencedor, ou negar.
 
 Parâmetros de política: ``negotiation_ask`` (redução pedida quando o preço já está abaixo da
-referência), ``always_negotiate`` e ``sanear`` (se ``False``, inabilita por pendência
+referência), ``always_negotiate`` e ``cure_defects`` (se ``False``, inabilita por pendência
 sanável: rigor formal que o recurso pode corrigir).
 """
 
@@ -42,12 +42,12 @@ from src.models.event import Event
 from src.phase import Phase
 from src.protocol import ConversationTracker, InvalidTransition
 
-PREGOEIRO_TOPICS = ["tender_notice", "phase_change", "ranking", "judgement", "act_rejected", "tender_result",
+AUCTIONEER_TOPICS = ["tender_notice", "phase_change", "ranking", "judgement", "act_rejected", "tender_result",
                     "declaration", "appeal"]
 
 
 @dataclass
-class PIntention:
+class AuctioneerIntention:
     goal: str  # !julgar | !decidir_recurso
     target: object  # licitante em análise ou conversation_id do recurso
     created_tick: int
@@ -58,25 +58,25 @@ class PIntention:
 
 
 @dataclass
-class PPlan:
+class AuctioneerPlan:
     name: str
     trigger: str
-    context: Callable[["Pregoeiro"], bool]
-    body: Callable[["Pregoeiro"], None]
+    context: Callable[["Auctioneer"], bool]
+    body: Callable[["Auctioneer"], None]
 
 
-class Pregoeiro(Agent):
-    kind = "pregoeiro"
+class Auctioneer(Agent):
+    kind = "auctioneer"
 
     def __init__(self, agent_id: int, event_bus: EventBus, negotiation_ask: float = 0.02,
-                 always_negotiate: bool = True, sanear: bool = False):
+                 always_negotiate: bool = True, cure_defects: bool = False):
         self.agent_id = agent_id
         self.event_bus = event_bus
-        self.port = event_bus.register(agent_id, Role.PREGOEIRO)
+        self.port = event_bus.register(agent_id, Role.AUCTIONEER)
         self.negotiation_ask = negotiation_ask
         self.always_negotiate = always_negotiate
-        self.sanear = sanear
-        for t in PREGOEIRO_TOPICS:
+        self.cure_defects = cure_defects
+        for t in AUCTIONEER_TOPICS:
             self.port.subscribe(t)
         self.trace: list[dict] = []
         self.tick = 0
@@ -100,8 +100,8 @@ class Pregoeiro(Agent):
         self.decisions: dict[int, tuple[str, str, float | None]] = {}  # licitante -> (ato, motivo, custo declarado)
         self.declared: dict | None = None
         self.appeals: dict[str, dict] = {}  # cid -> crenças sobre o recurso
-        self.sanados: set[int] = set()  # recurso provido por pendência sanável: saneamento admitido
-        self.intention: PIntention | None = None
+        self.cured: set[int] = set()  # recurso provido por pendência sanável: saneamento admitido
+        self.intention: AuctioneerIntention | None = None
         self.conv_id: str | None = None
         self.deadline = 0
         self.round = 0
@@ -135,7 +135,7 @@ class Pregoeiro(Agent):
                 case "appeal":
                     self._on_appeal_event(e)
                 case "act_rejected" if e.recipient == self.agent_id:
-                    self._log("ato_recusado_pelo_ambiente", motivo=e.content.get("reason"), ato=e.content.get("act"))
+                    self._log("ato_recusado_pelo_ambiente", reason=e.content.get("reason"), act=e.content.get("act"))
                 case _:
                     pass
 
@@ -150,9 +150,9 @@ class Pregoeiro(Agent):
         self.diligenced = set(c.get("diligenced", []))
         self.active = True
         if c.get("reopened"):
-            self._log("reconsideracao", motivo="julgamento reaberto por recurso", fila=list(self.queue))
+            self._log("reconsideracao", reason="julgamento reaberto por recurso", queue=list(self.queue))
             self.intention = None
-        self._log("classificacao_recebida", ranking=c["ranking"], reaberto=bool(c.get("reopened")))
+        self._log("classificacao_recebida", ranking=c["ranking"], reopened=bool(c.get("reopened")))
 
     def _on_appeal_event(self, e: Event):
         cid = e.conversation_id
@@ -162,7 +162,7 @@ class Pregoeiro(Agent):
                                      "reasons_tick": None, "counter": False, "decided": False}
             case "appeal_reasons" if cid in self.appeals:
                 self.appeals[cid]["reasons_tick"] = e.tick
-                self.appeals[cid]["razoes"] = e.content.razoes
+                self.appeals[cid]["razoes"] = e.content.reasons
             case "counter_reasons" if cid in self.appeals:
                 self.appeals[cid]["counter"] = True
             case "appeal_granted" | "appeal_denied" if cid in self.appeals:
@@ -208,21 +208,21 @@ class Pregoeiro(Agent):
         it = self.intention
         if it is not None and it.goal == goal and (goal == "!julgar" or it.target == target):
             return  # compromisso com a intenção corrente
-        self.intention = PIntention(goal, target, self.tick)
-        self._log("nova_intencao", objetivo=goal, alvo=target)
+        self.intention = AuctioneerIntention(goal, target, self.tick)
+        self._log("nova_intencao", goal=goal, target=target)
 
-    def execute(self, it: PIntention) -> bool:
+    def execute(self, it: AuctioneerIntention) -> bool:
         for plan in self.plans:
             if plan.trigger == it.goal and plan.context(self):
                 it.plan = plan.name
                 it.history.append(plan.name)
                 plan.body(self)
                 return True
-        self._log("sem_plano_aplicavel", objetivo=it.goal, etapa=it.step)
+        self._log("sem_plano_aplicavel", goal=it.goal, stage=it.step)
         return False
 
     # ================================================================== biblioteca de planos
-    def _plan_library(self) -> list[PPlan]:
+    def _plan_library(self) -> list[AuctioneerPlan]:
         J, R = "!julgar", "!decidir_recurso"
 
         def step(name):
@@ -233,35 +233,35 @@ class Pregoeiro(Agent):
 
         return [
             # ---- escolha do candidato (intenção = o próximo da classificação)
-            PPlan("proximo_candidato", J, lambda a: a.candidate is None and bool(a.queue), Pregoeiro._p_next),
-            PPlan("declarar_fracasso", J, lambda a: a.candidate is None and not a.queue, Pregoeiro._p_fail),
+            AuctioneerPlan("proximo_candidato", J, lambda a: a.candidate is None and bool(a.queue), Auctioneer._p_next),
+            AuctioneerPlan("declarar_fracasso", J, lambda a: a.candidate is None and not a.queue, Auctioneer._p_fail),
             # ---- aceitabilidade
-            PPlan("negociar", J, lambda a: step("negociar")(a) and a.candidate not in a.negotiated_before
-                  and (price(a) > a.benchmark or a.always_negotiate), Pregoeiro._p_negotiate),
-            PPlan("seguir_sem_negociar", J, step("negociar"), Pregoeiro._p_skip_negotiation),
-            PPlan("desclassificar_acima_referencia", J,
-                  lambda a: step("aceitabilidade")(a) and price(a) > a.benchmark + 1e-6, Pregoeiro._p_disqualify_above),
-            PPlan("diligenciar", J, lambda a: step("aceitabilidade")(a) and price(a) < a.threshold
-                  and a.candidate not in a.diligenced, Pregoeiro._p_diligence),
-            PPlan("aceitar_proposta", J, step("aceitabilidade"), Pregoeiro._p_accept),
-            PPlan("desclassificar_inexequivel", J, lambda a: step("diligencia_respondida")(a)
-                  and a.intention.declared_cost > price(a) + 1e-6, Pregoeiro._p_disqualify_inexequible),
-            PPlan("aceitar_apos_diligencia", J, step("diligencia_respondida"), Pregoeiro._p_accept),
+            AuctioneerPlan("negociar", J, lambda a: step("negociar")(a) and a.candidate not in a.negotiated_before
+                  and (price(a) > a.benchmark or a.always_negotiate), Auctioneer._p_negotiate),
+            AuctioneerPlan("seguir_sem_negociar", J, step("negociar"), Auctioneer._p_skip_negotiation),
+            AuctioneerPlan("desclassificar_acima_referencia", J,
+                  lambda a: step("aceitabilidade")(a) and price(a) > a.benchmark + 1e-6, Auctioneer._p_disqualify_above),
+            AuctioneerPlan("diligenciar", J, lambda a: step("aceitabilidade")(a) and price(a) < a.threshold
+                  and a.candidate not in a.diligenced, Auctioneer._p_diligence),
+            AuctioneerPlan("aceitar_proposta", J, step("aceitabilidade"), Auctioneer._p_accept),
+            AuctioneerPlan("desclassificar_inexequivel", J, lambda a: step("diligencia_respondida")(a)
+                  and a.intention.declared_cost > price(a) + 1e-6, Auctioneer._p_disqualify_inexequible),
+            AuctioneerPlan("aceitar_apos_diligencia", J, step("diligencia_respondida"), Auctioneer._p_accept),
             # ---- habilitação
-            PPlan("convocar_habilitacao", J, step("habilitar"), Pregoeiro._p_call),
-            PPlan("habilitar", J, lambda a: step("documentos_recebidos")(a) and a.docs[a.candidate].complete,
-                  Pregoeiro._p_habilitate),
-            PPlan("sanear_e_habilitar", J, lambda a: step("documentos_recebidos")(a)
-                  and (a.sanear or a.candidate in a.sanados) and a.docs[a.candidate].sanavel, Pregoeiro._p_sanear),
-            PPlan("inabilitar", J, step("documentos_recebidos"), Pregoeiro._p_inhabilitate),
+            AuctioneerPlan("convocar_habilitacao", J, step("habilitar"), Auctioneer._p_call),
+            AuctioneerPlan("habilitar", J, lambda a: step("documentos_recebidos")(a) and a.docs[a.candidate].complete,
+                  Auctioneer._p_habilitate),
+            AuctioneerPlan("sanear_e_habilitar", J, lambda a: step("documentos_recebidos")(a)
+                  and (a.cure_defects or a.candidate in a.cured) and a.docs[a.candidate].curable, Auctioneer._p_cure),
+            AuctioneerPlan("inabilitar", J, step("documentos_recebidos"), Auctioneer._p_inhabilitate),
             # ---- recurso
-            PPlan("prover_documentacao_sanavel", R, lambda a: a._ground() == "documentacao_sanavel"
-                  and getattr(a.docs.get(a._appellant()), "sanavel", False), Pregoeiro._p_grant_reinstate),
-            PPlan("prover_desclassificacao_indevida", R, lambda a: a._ground() == "desclassificacao_indevida"
-                  and a._wrong_disqualification(), Pregoeiro._p_grant_reinstate),
-            PPlan("prover_inexequibilidade_vencedor", R, lambda a: a._ground() == "inexequibilidade_vencedor"
-                  and a._winner_unchecked_below_threshold(), Pregoeiro._p_grant_disqualify_winner),
-            PPlan("negar_recurso", R, lambda a: True, Pregoeiro._p_deny),
+            AuctioneerPlan("prover_documentacao_sanavel", R, lambda a: a._ground() == "documentacao_sanavel"
+                  and getattr(a.docs.get(a._appellant()), "curable", False), Auctioneer._p_grant_reinstate),
+            AuctioneerPlan("prover_desclassificacao_indevida", R, lambda a: a._ground() == "desclassificacao_indevida"
+                  and a._wrong_disqualification(), Auctioneer._p_grant_reinstate),
+            AuctioneerPlan("prover_inexequibilidade_vencedor", R, lambda a: a._ground() == "inexequibilidade_vencedor"
+                  and a._winner_unchecked_below_threshold(), Auctioneer._p_grant_disqualify_winner),
+            AuctioneerPlan("negar_recurso", R, lambda a: True, Auctioneer._p_deny),
         ]
 
     # ---------------------------------------------------------------- corpos: julgamento
@@ -270,7 +270,7 @@ class Pregoeiro(Agent):
         self.intention.target = c
         self.intention.step = "negociar"
         self.round = 0
-        self._log("candidato", licitante=c, preco=self.prices[c])
+        self._log("candidato", bidder=c, price=self.prices[c])
 
     def _p_fail(self):
         self._decide("declare_failed", FailedDeclaration(reason="nenhuma proposta aceitável e habilitada"),
@@ -336,7 +336,7 @@ class Pregoeiro(Agent):
                      "Habilitado: documentação completa.", conversation=True)
         self._done()
 
-    def _p_sanear(self):
+    def _p_cure(self):
         c = self.candidate
         self._decide("habilitate", Decision(bidder=c, price=self.prices[c], reason="pendência formal sanada (art. 64)"),
                      "Pendência sanável: saneada por diligência e habilitado.", conversation=True)
@@ -344,8 +344,8 @@ class Pregoeiro(Agent):
 
     def _p_inhabilitate(self):
         d = self.docs[self.candidate]
-        reason = "pendência formal sanável não aceita (rigor formal)" if d.sanavel else "documentação incompleta"
-        self._eliminate("inhabilitate", f"{reason}: {', '.join(d.pendencias) or 'documentos'}", conversation=True)
+        reason = "pendência formal sanável não aceita (rigor formal)" if d.curable else "documentação incompleta"
+        self._eliminate("inhabilitate", f"{reason}: {', '.join(d.pending_items) or 'documentos'}", conversation=True)
 
     def _done(self):
         self.decisions[self.candidate] = ("habilitate", "", None)
@@ -378,12 +378,12 @@ class Pregoeiro(Agent):
         content = AppealDecision(appellant=a["appellant"], ground=a["ground"], effect=effect, reason=reason)
         self.port.publish(act, content, self._rationale(act, reason), conversation_id=self.intention.target)
         a["decided"] = True
-        self._log("recurso_decidido", recorrente=a["appellant"], fundamento=a["ground"], ato=act)
+        self._log("recurso_decidido", appellant=a["appellant"], ground=a["ground"], act=act)
         self.intention = None
 
     def _p_grant_reinstate(self):
         if self._ground() == "documentacao_sanavel":
-            self.sanados.add(self._appellant())
+            self.cured.add(self._appellant())
         self._appeal_decision("appeal_granted", "reintegrar_recorrente",
                               "Pendência formal sanável: inabilitação revista (art. 64)."
                               if self._ground() == "documentacao_sanavel" else "Desclassificação revista.")
@@ -404,15 +404,15 @@ class Pregoeiro(Agent):
     def _on_reply(self, e: Event):
         it = self.intention
         if it is None or it.goal != "!julgar" or e.conversation_id != self.conv_id or e.agent_id != self.candidate:
-            return self._log("resposta_ignorada", motivo="conversa não está aberta", ato=e.action, de=e.agent_id)
+            return self._log("resposta_ignorada", reason="conversa não está aberta", act=e.action, source=e.agent_id)
         if e.tick >= self.deadline:
-            return self._log("resposta_ignorada", motivo="após o prazo", ato=e.action, de=e.agent_id)
+            return self._log("resposta_ignorada", reason="após o prazo", act=e.action, source=e.agent_id)
         try:
             self.conversations.step(e.conversation_id, e.action, e.agent_id, e.tick)
         except (InvalidTransition, ValueError) as exc:
-            return self._log("resposta_ignorada", motivo=str(exc), ato=e.action, de=e.agent_id)
+            return self._log("resposta_ignorada", reason=str(exc), act=e.action, source=e.agent_id)
         c = self.candidate
-        self._log("revisao_crencas", motivo=f"resposta {e.action}", licitante=c)
+        self._log("revisao_crencas", reason=f"resposta {e.action}", bidder=c)
         match e.action:
             case "accept_offer":
                 self.prices[c] = e.content.price
@@ -441,7 +441,7 @@ class Pregoeiro(Agent):
             self.conversations.step(self.conv_id, "timeout", self.candidate, self.tick)
         except (InvalidTransition, ValueError):
             pass
-        self._log("reconsideracao", motivo="prazo esgotado", etapa=it.step, licitante=self.candidate)
+        self._log("reconsideracao", reason="prazo esgotado", stage=it.step, bidder=self.candidate)
         match it.step:
             case "aguardar_negociacao":
                 self._close_negotiation(agreed=False)
@@ -460,7 +460,7 @@ class Pregoeiro(Agent):
         try:
             self.conversations.step(self.conv_id, act, self.candidate, self.tick)
         except (InvalidTransition, ValueError) as exc:
-            self._log("ato_fora_do_protocolo", ato=act, motivo=str(exc))
+            self._log("ato_fora_do_protocolo", act=act, reason=str(exc))
             return None
         self.deadline = self.tick + self.reply_ticks
         return self.port.publish(act, content, self._rationale(act, rationale), recipient=self.candidate,
@@ -474,22 +474,22 @@ class Pregoeiro(Agent):
         c = self.candidate
         self._decide(act, Decision(bidder=c, price=self.prices.get(c), reason=reason), reason, conversation=conversation)
         self.decisions[c] = (act, reason, declared)
-        self._log("eliminado", licitante=c, ato=act, motivo=reason)
+        self._log("eliminado", bidder=c, act=act, reason=reason)
         self.conv_id = None
-        self.intention = PIntention("!julgar", None, self.tick)  # reconsideração: próximo candidato
-        self._log("reconsideracao", motivo="candidato eliminado; intenção passa ao próximo")
+        self.intention = AuctioneerIntention("!julgar", None, self.tick)  # reconsideração: próximo candidato
+        self._log("reconsideracao", reason="candidato eliminado; intenção passa ao próximo")
 
     def _rationale(self, act: str, text: str) -> dict:
         it = self.intention
         c = self.candidate
         return {
-            "arquitetura": "BDI", "papel": "pregoeiro", "ato": act,
+            "arquitetura": "BDI", "papel": "auctioneer", "ato": act,
             "desejo": it.goal if it else None, "intencao": it.target if it else None, "plano": it.plan if it else None,
             "crencas_usadas": {"licitante": c, "preco_vigente": self.prices.get(c), "valor_referencia": self.benchmark,
                                "limiar_exequibilidade": self.threshold, "rodada": self.round,
-                               "politica": {"sanear": self.sanear, "reducao_pedida": self.negotiation_ask}},
+                               "politica": {"sanear": self.cure_defects, "reducao_pedida": self.negotiation_ask}},
             "justificativa": text,
         }
 
     def _log(self, kind: str, **data):
-        self.trace.append({"tick": self.tick, "tender": self.tender_id, "tipo": kind, **data})
+        self.trace.append({"tick": self.tick, "tender": self.tender_id, "kind": kind, **data})

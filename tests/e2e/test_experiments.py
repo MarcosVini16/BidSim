@@ -33,8 +33,8 @@ def test_runner_and_analysis_end_to_end(tmp_path):
     for f in ("summary.csv", "by_kind.csv", "comparisons.csv", "summary.md"):
         assert (out / f).exists()
     comps = list(csv.DictReader((out / "comparisons.csv").open()))
-    assert {c["fator"] for c in comps} == {"population", "market.cost_model"}
-    assert all(c["n_sementes"] == "3" for c in comps)
+    assert {c["factor"] for c in comps} == {"population", "market.cost_model"}
+    assert all(c["n_seeds"] == "3" for c in comps)
 
 
 def test_common_random_numbers_across_arms():

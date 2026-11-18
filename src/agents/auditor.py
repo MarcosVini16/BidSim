@@ -39,7 +39,7 @@ from src.phase import Phase
 COVER_GAP = 0.02  # proposta >= 2% acima do preço final, sem nenhum lance nem desistência declarada
 SEALED_COVER_GAP = 0.10  # no modo fechado, diferenças de margem são normais: exige folga maior
 PERIODICITY = 0.8  # fração de posições em que o vencedor repete o de k certames antes (k = tamanho do grupo)
-LOW_DESAGIO = 5.0  # %
+LOW_DISCOUNT = 5.0  # %
 LOW_CV = 0.02
 SEASON_WINDOW = 12
 SUSPICION_WEIGHT = {"baixa": 0.5, "media": 1.0, "alta": 2.0}
@@ -72,9 +72,9 @@ def _ikeys(d: dict | None) -> dict[int, Any]:
 Finding = tuple[Alert, object]  # (alerta, agente a que se refere — usado na crença de suspeita)
 
 
-def _alert(tender_id, tipo, gravidade, regra, descricao, evidencia, recomendacao="registrar", subject=None) -> Finding:
-    return (Alert(tender_id=tender_id, tipo=tipo, gravidade=gravidade, regra=regra, descricao=descricao,
-                  evidencia=sorted(set(evidencia)), recomendacao=recomendacao), subject)
+def _alert(tender_id, alert_type, severity, rule, description, evidence, recommendation="registrar", subject=None) -> Finding:
+    return (Alert(tender_id=tender_id, alert_type=alert_type, severity=severity, rule=rule, description=description,
+                  evidence=sorted(set(evidence)), recommendation=recommendation), subject)
 
 
 def summarize(events: list[Event]) -> dict | None:
@@ -90,7 +90,7 @@ def summarize(events: list[Event]) -> dict | None:
     return {
         "tender_id": result_evt.tender_id, "result_evt": result_evt.evt_id, "status": _get(r, "status"),
         "winner": _get(r, "winner"), "price": _get(r, "price"), "mode": _get(r, "dispute_mode"),
-        "desagio": _get(r, "desagio_pct"), "lower_bidders": lower, "proposals": proposals,
+        "desagio": _get(r, "discount_pct"), "lower_bidders": lower, "proposals": proposals,
         "final_bids": _ikeys(_get(r, "final_bids")), "appeals": appeals,
     }
 
@@ -107,7 +107,7 @@ def rule_bus_violations(events, tid, ctx) -> list[Finding]:
             for off, evs in sorted(by_offender.items())]
 
 
-def rule_pregoeiro_rejected(events, tid, ctx) -> list[Finding]:
+def rule_auctioneer_rejected(events, tid, ctx) -> list[Finding]:
     rej = [e for e in events if e.action == "act_rejected" and _get(e.content, "act") in (
         "habilitate", "inhabilitate", "disqualify", "accept_proposal", "declare_failed", "negotiation_request",
         "appeal_granted", "appeal_denied")]
@@ -120,7 +120,7 @@ def rule_pregoeiro_rejected(events, tid, ctx) -> list[Finding]:
 
 def rule_missing_acts(events, tid, ctx) -> list[Finding]:
     r, rid, winner = ctx["result"], ctx["result_evt"], ctx["winner"]
-    if _get(r, "judgement_mode", "pregoeiro") != "pregoeiro" or winner is None:
+    if _get(r, "judgement_mode", "auctioneer") != "auctioneer" or winner is None:
         return []
     missing = []
     if not [e for e in events if e.action == "negotiation_request" and e.recipient == winner]:
@@ -177,14 +177,14 @@ def rule_cover_bid(events, tid, ctx) -> list[Finding]:
 def rule_low_dispersion(events, tid, ctx) -> list[Finding]:
     r = ctx["result"]
     bids = [v for v in _ikeys(_get(r, "final_bids")).values() if isinstance(v, (int, float))]
-    desagio = _get(r, "desagio_pct") or 0.0
-    if len(bids) < 3 or desagio >= LOW_DESAGIO:
+    discount = _get(r, "discount_pct") or 0.0
+    if len(bids) < 3 or discount >= LOW_DISCOUNT:
         return []
     cv = statistics.pstdev(bids) / statistics.mean(bids)
     if cv >= LOW_CV:
         return []
     return [_alert(tid, "preco_alto_baixa_dispersao", "media", "preco_alto_baixa_dispersao",
-                   f"Deságio de {desagio:.1f}% com propostas muito próximas (CV {cv:.3f}).", [ctx["result_evt"]], "apurar")]
+                   f"Deságio de {discount:.1f}% com propostas muito próximas (CV {cv:.3f}).", [ctx["result_evt"]], "apurar")]
 
 
 def rule_sensitive_messages(events, tid, ctx) -> list[Finding]:
@@ -262,7 +262,7 @@ def season_appeals(window: list[dict]) -> list[Finding]:
 
 # ====================================================================== agente
 @dataclass
-class CPlan:
+class AuditPlan:
     name: str
     trigger: str
     context: Callable[[dict], bool]
@@ -277,27 +277,27 @@ def _adjudicated(ctx):
     return ctx["result"] is not None and ctx["winner"] is not None
 
 
-CERTAME_PLANS = [
-    CPlan("checar_barramento", "!auditar", _has("bus_violation"), rule_bus_violations),
-    CPlan("checar_atos_pregoeiro_recusados", "!auditar", _has("act_rejected"), rule_pregoeiro_rejected),
-    CPlan("checar_atos_obrigatorios", "!auditar", _adjudicated, rule_missing_acts),
-    CPlan("checar_decisao_recurso", "!auditar", _has("appeal_intent"), rule_missing_appeal_decision),
-    CPlan("checar_preco_referencia", "!auditar", _adjudicated, rule_above_benchmark),
-    CPlan("checar_cobertura", "!auditar", lambda c: _adjudicated(c) and _get(c["result"], "dispute_mode") in ("aberto", "aberto_fechado"),
+TENDER_AUDIT_PLANS = [
+    AuditPlan("checar_barramento", "!auditar", _has("bus_violation"), rule_bus_violations),
+    AuditPlan("checar_atos_pregoeiro_recusados", "!auditar", _has("act_rejected"), rule_auctioneer_rejected),
+    AuditPlan("checar_atos_obrigatorios", "!auditar", _adjudicated, rule_missing_acts),
+    AuditPlan("checar_decisao_recurso", "!auditar", _has("appeal_intent"), rule_missing_appeal_decision),
+    AuditPlan("checar_preco_referencia", "!auditar", _adjudicated, rule_above_benchmark),
+    AuditPlan("checar_cobertura", "!auditar", lambda c: _adjudicated(c) and _get(c["result"], "dispute_mode") in ("aberto", "aberto_fechado"),
           rule_cover_bid),
-    CPlan("checar_dispersao", "!auditar", _adjudicated, rule_low_dispersion),
-    CPlan("checar_canal", "!auditar", _has("forum_message"), rule_sensitive_messages),
-    CPlan("checar_inabilitacao_revertida", "!auditar", _has("appeal_granted"), rule_reversed_inhabilitation),
+    AuditPlan("checar_dispersao", "!auditar", _adjudicated, rule_low_dispersion),
+    AuditPlan("checar_canal", "!auditar", _has("forum_message"), rule_sensitive_messages),
+    AuditPlan("checar_inabilitacao_revertida", "!auditar", _has("appeal_granted"), rule_reversed_inhabilitation),
 ]
 
 
-class Controle(Agent):
-    kind = "controle"
+class Auditor(Agent):
+    kind = "auditor"
 
     def __init__(self, agent_id: int, event_bus: EventBus):
         self.agent_id = agent_id
         self.event_bus = event_bus
-        self.port = event_bus.register(agent_id, Role.CONTROLE)
+        self.port = event_bus.register(agent_id, Role.AUDITOR)
         for t in ("phase_change", "tender_result"):
             self.port.subscribe(t)
         self.pending: int | None = None
@@ -319,8 +319,8 @@ class Controle(Agent):
         tid, self.pending = self.pending, None
         alerts = self.audit(self.port.audit_log(tid))
         for a in alerts:
-            self.port.publish("alert", a, {"arquitetura": "BDI", "papel": "controle", "regra": a.regra,
-                                           "evidencia": a.evidencia, "investigacoes": sorted(map(str, self.investigations))})
+            self.port.publish("alert", a, {"arquitetura": "BDI", "papel": "auditor", "rule": a.rule,
+                                           "evidence": a.evidence, "investigacoes": sorted(map(str, self.investigations))})
         self.port.publish("audit_complete", AuditComplete(tender_id=tid, n_alerts=len(alerts)),
                           f"Auditoria do certame {tid}: {len(alerts)} alerta(s).")
 
@@ -335,12 +335,12 @@ class Controle(Agent):
         ctx = {"events": events, "result": result_evt.content if result_evt else None,
                "result_evt": result_evt.evt_id if result_evt else None,
                "winner": _get(result_evt.content, "winner") if result_evt else None}
-        self._log("nova_intencao", objetivo="!auditar", certame=tid)
+        self._log("nova_intencao", goal="!auditar", tender=tid)
         found: list[Finding] = []
-        for plan in CERTAME_PLANS:
+        for plan in TENDER_AUDIT_PLANS:
             if plan.context(ctx):
                 got = plan.body(events, tid, ctx)
-                self._log("plano", nome=plan.name, alertas=len(got))
+                self._log("plano", name=plan.name, alerts=len(got))
                 found += got
         s = summarize(events)
         if s is not None:
@@ -348,12 +348,12 @@ class Controle(Agent):
             window = [x for x in self.summaries if x["status"] in ("adjudicado", "adjudicado_com_vicio")][-SEASON_WINDOW:]
             if len(window) == SEASON_WINDOW and len(self.summaries) - self.last_season_alert >= SEASON_WINDOW:
                 season = season_rotation(window) + season_appeals(window)
-                self._log("plano", nome="regras_de_temporada", alertas=len(season))
+                self._log("plano", name="regras_de_temporada", alerts=len(season))
                 if season:
                     self.last_season_alert = len(self.summaries)
                 found += season
         season_rules = ("rodizio_vencedores", "recurso_protelatorio", "formalismo_excessivo")
-        found = [self._deliberate(a, subj) for a, subj in found if set(a.evidencia) <= ids or a.regra in season_rules]
+        found = [self._deliberate(a, subj) for a, subj in found if set(a.evidence) <= ids or a.rule in season_rules]
         self._revise_suspicion(found)
         alerts = [a for a, _ in found]
         self.alerts += alerts
@@ -362,9 +362,9 @@ class Controle(Agent):
     def _deliberate(self, a: Alert, subj) -> Finding:
         """Investigação aberta sobre o agente: gravidade sobe um nível e recomendação fica mais forte."""
         if subj is not None and subj in self.investigations:
-            self._log("escalonamento", regra=a.regra, agente=subj, de=a.gravidade, para=ESCALATE[a.gravidade])
-            a = a.model_copy(update={"gravidade": ESCALATE[a.gravidade], "recomendacao": STRONGER[a.recomendacao],
-                                     "descricao": a.descricao + f" (agente {subj} sob investigação: gravidade elevada)"})
+            self._log("escalonamento", rule=a.rule, agent=subj, source=a.severity, to=ESCALATE[a.severity])
+            a = a.model_copy(update={"severity": ESCALATE[a.severity], "recommendation": STRONGER[a.recommendation],
+                                     "description": a.description + f" (agente {subj} sob investigação: gravidade elevada)"})
         return a, subj
 
     def _revise_suspicion(self, found: list[Finding]):
@@ -372,17 +372,17 @@ class Controle(Agent):
             self.suspicion[k] *= SUSPICION_DECAY
         for a, subj in found:
             if subj is not None:
-                self.suspicion[subj] = self.suspicion.get(subj, 0.0) + SUSPICION_WEIGHT[a.gravidade]
+                self.suspicion[subj] = self.suspicion.get(subj, 0.0) + SUSPICION_WEIGHT[a.severity]
         for subj, level in sorted(self.suspicion.items(), key=lambda x: str(x[0])):
             if level >= INVESTIGATE_AT and subj not in self.investigations:
                 self.investigations.add(subj)
-                self._log("nova_intencao", objetivo=f"!investigar({subj})", suspeita=round(level, 2))
+                self._log("nova_intencao", goal=f"!investigar({subj})", suspicion=round(level, 2))
             elif level < INVESTIGATE_AT / 2 and subj in self.investigations:
                 self.investigations.discard(subj)
-                self._log("reconsideracao", objetivo=f"!investigar({subj})", motivo="suspeita baixou", suspeita=round(level, 2))
+                self._log("reconsideracao", goal=f"!investigar({subj})", reason="suspeita baixou", suspicion=round(level, 2))
 
     def _log(self, kind: str, **data):
-        self.trace.append({"tipo": kind, **data})
+        self.trace.append({"kind": kind, **data})
 
     @classmethod
     def replay(cls, events: list[Event]) -> list[Alert]:
@@ -396,4 +396,4 @@ class Controle(Agent):
 
 def audit_tender(events: list[Event]) -> list[Alert]:
     """Regras por certame sobre a ata de um único certame (sem memória de temporada)."""
-    return Controle(1, EventBus()).audit(events)
+    return Auditor(1, EventBus()).audit(events)

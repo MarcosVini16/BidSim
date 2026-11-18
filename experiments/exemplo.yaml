@@ -7,7 +7,7 @@
 name: exemplo
 tenders: 20
 seeds: 6
-llm: mock                       # para LLM real: anthropic:claude-haiku-5-5 (rode scripts/validar_llm.py antes)
+llm: mock                       # para LLM real: anthropic:claude-haiku-5-5 (rode scripts/validate_llm.py antes)
 llm_cache: results/llm_cache.json
 llm_max_calls: 3000
 
@@ -24,7 +24,7 @@ base:
     cost_range: [700, 900]
     estimate_noise: 0.05
     doc_failure_prob: 0.1
-  pregoeiro: {sanear: false}
+  auctioneer: {cure_defects: false}
   bidders:
     bdi: {learning_rate: 0.5, caution: 1.0}
 

@@ -19,7 +19,7 @@
 | Pregoeiro e Controle | Implementação completa a partir do desenho do DSM1 | ❌ Revisado, alterado (ver próxima sessão) |
 | Licitantes | Respostas de julgamento; BDI com planos de negociação, crença sobre viés de custo e valor sigiloso, plano de proposta selada; LLM com `LLMNegotiation` e guardrails | ✅ Revisado e aceito |
 | Testes | 122 testes novos (protocolo, Pregoeiro, Controle, adversariais, falhas, cenários e2e, invariantes) e atualização dos antigos | ✅ Revisado e aceito |
-| Evidências | `experiments/dsm3_evidencias.py`, `experiments/figuras.py`, `results/` | ✅ Revisado e aceito |
+| Evidências | `experiments/dsm3_evidence.py`, `experiments/figures.py`, `results/` | ✅ Revisado e aceito |
 | Documentação | `README.md`, `docs/protocolo.md`, `formal_model.md`, `threat_model.md`, `CHECKPOINTS.md`, `metrics.yaml` | ❌ Revisado, alterado (ver próxima sessão) |
 
 ### Segunda sessão (17/11/2026): fechamento do código antes do DSM4
@@ -31,7 +31,7 @@
 | Pregoeiro e Controle como BDI explícito | Reescrita com desejos, intenções, reconsideração e bibliotecas de planos; saneamento como política; suspeita e investigação no Controle | ✅ Revisado e aceito |
 | Canal entre licitantes | Canal moderado pelo ambiente, prompt neutro, regra de comunicação sensível | ✅ Revisado e aceito |
 | Crenças do BDI | Separação piso × lance típico, dispersão, desistência antecipada com incerteza | ✅ Revisado e aceito |
-| Infraestrutura experimental | Runner YAML com números aleatórios comuns, análise pareada, cache em disco, teto e medidor do LLM, `scripts/validar_llm.py` | ✅ Revisado e aceito |
+| Infraestrutura experimental | Runner YAML com números aleatórios comuns, análise pareada, cache em disco, teto e medidor do LLM, `scripts/validate_llm.py` | ✅ Revisado e aceito |
 | Testes e documentação | 37 testes novos; `requirements.md`, `roles.yaml`, `experimentos.md`; protocolo, modelo formal, threat model e README atualizados | ⚠️ Revisado, mantido com alterações |
 
 Defeitos encontrados durante a sessão, todos cobertos por teste: o recurso provido reabria o
@@ -58,7 +58,7 @@ de regras de temporada novas.
 ### Verificação
 
 - `uv run pytest`: 183 aprovados, 1 pulado (Agno não instalado no ambiente da sessão).
-- `uv run python -m experiments.dsm3_evidencias` e `experiments.figuras` regeneram `results/`.
+- `uv run python -m experiments.dsm3_evidence` e `experiments.figures` regeneram `results/`.
 - **Não verificado nesta sessão**: chamada real à API da Anthropic (sem chave no ambiente).
 
 ### Responsabilidade humana

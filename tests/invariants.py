@@ -65,7 +65,7 @@ def check_season(runner) -> None:
         if r["status"] in ("adjudicado", "adjudicado_com_vicio"):
             assert r["price"] <= benchmark + 1e-6, "adjudicado acima do valor de referência"
             assert r["winner"] in r["participants"]
-            if r["status"] == "adjudicado" and r["judgement_mode"] == "pregoeiro":
+            if r["status"] == "adjudicado" and r["judgement_mode"] == "auctioneer":
                 assert any(e.action == "habilitate" and e.content.bidder == r["winner"] for e in evs)
         try:
             replay_conversations(evs, runner.config.reply_ticks)
@@ -75,5 +75,5 @@ def check_season(runner) -> None:
         all_ids = {e.evt_id for e in history}
         for a in r.get("alerts", []):
             season = ("rodizio_vencedores", "recurso_protelatorio", "formalismo_excessivo")
-            scope = all_ids if a["tipo"] in season else ids  # regras de temporada citam vários certames
-            assert a["evidencia"] and set(a["evidencia"]) <= scope, a
+            scope = all_ids if a["alert_type"] in season else ids  # regras de temporada citam vários certames
+            assert a["evidence"] and set(a["evidence"]) <= scope, a

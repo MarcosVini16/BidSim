@@ -16,7 +16,7 @@ def test_demo_series_runs_end_to_end(tmp_path):
         assert r["winner"] in ids
         floor = nat.estimated_costs[r["winner"]] * 1.05
         assert r["price"] >= floor - 0.01  # ninguém vence abaixo do próprio piso (custo estimado no certame)
-        assert 0 <= r["desagio_pct"] <= 100
+        assert 0 <= r["discount_pct"] <= 100
 
     rows = [json.loads(line) for line in log.read_text().splitlines()]
     assert len(rows) == len(runner.event_bus.history)
