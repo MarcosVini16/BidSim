@@ -12,27 +12,27 @@
 
 | Parte | Contribuição da IA | Revisão / decisão do autor |
 |---|---|---|
-| Reorganização do repositório | Remoção das pastas aninhadas `BidSim/BidSim` criadas por um `rsync` com caminho errado | _preencher_ |
-| Catálogo de atos e barramento (`acts.py`, `event_bus.py`) | `Port` com autoria, permissões de publicação/leitura, destinatário, schemas estritos, `bus_violation` | _preencher_ |
-| Protocolos (`protocols.yaml`, `protocol.py`) | Máquinas de estado do certame e das conversas; `ProtocolSpec` e `ConversationTracker` | _preencher_ |
-| Ambiente (`tender.py`, `runner.py`) | Triagem de mensagens, modo fechado, valor sigiloso, fases de julgamento e controle, adjudicação com vício; natureza (custo incerto, capacidade, documentos), isolamento de falhas, `kill` | _preencher_ |
-| Pregoeiro e Controle | Implementação completa a partir do desenho do DSM1 | _preencher_ |
-| Licitantes | Respostas de julgamento; BDI com planos de negociação, crença sobre viés de custo e valor sigiloso, plano de proposta selada; LLM com `LLMNegotiation` e guardrails | _preencher_ |
-| Testes | 122 testes novos (protocolo, Pregoeiro, Controle, adversariais, falhas, cenários e2e, invariantes) e atualização dos antigos | _preencher_ |
-| Evidências | `experiments/dsm3_evidencias.py`, `experiments/figuras.py`, `results/` | _preencher_ |
-| Documentação | `README.md`, `docs/protocolo.md`, `formal_model.md`, `threat_model.md`, `CHECKPOINTS.md`, `metrics.yaml` | _preencher_ |
+| Reorganização do repositório | Remoção das pastas aninhadas `BidSim/BidSim` criadas por um `rsync` com caminho errado | ✅ Revisado e aceito |
+| Catálogo de atos e barramento (`acts.py`, `event_bus.py`) | `Port` com autoria, permissões de publicação/leitura, destinatário, schemas estritos, `bus_violation` | ✅ Revisado e aceito |
+| Protocolos (`protocols.yaml`, `protocol.py`) | Máquinas de estado do certame e das conversas; `ProtocolSpec` e `ConversationTracker` | ✅ Revisado e aceito |
+| Ambiente (`tender.py`, `runner.py`) | Triagem de mensagens, modo fechado, valor sigiloso, fases de julgamento e controle, adjudicação com vício; natureza (custo incerto, capacidade, documentos), isolamento de falhas, `kill` | ✅ Revisado e aceito |
+| Pregoeiro e Controle | Implementação completa a partir do desenho do DSM1 | ❌ Revisado, alterado (ver próxima sessão) |
+| Licitantes | Respostas de julgamento; BDI com planos de negociação, crença sobre viés de custo e valor sigiloso, plano de proposta selada; LLM com `LLMNegotiation` e guardrails | ✅ Revisado e aceito |
+| Testes | 122 testes novos (protocolo, Pregoeiro, Controle, adversariais, falhas, cenários e2e, invariantes) e atualização dos antigos | ✅ Revisado e aceito |
+| Evidências | `experiments/dsm3_evidencias.py`, `experiments/figuras.py`, `results/` | ✅ Revisado e aceito |
+| Documentação | `README.md`, `docs/protocolo.md`, `formal_model.md`, `threat_model.md`, `CHECKPOINTS.md`, `metrics.yaml` | ❌ Revisado, alterado (ver próxima sessão) |
 
-### Segunda sessão (17/11/2026): fechamento do código para o DSM4
+### Segunda sessão (17/11/2026): fechamento do código antes do DSM4
 
 | Parte | Contribuição da IA | Revisão / decisão do autor |
 |---|---|---|
-| Modo aberto-fechado (encerramento aleatório, lance final até 10%) e placar anônimo | Implementação no `Tender` e nos três licitantes; fechado puro rebaixado a contrafactual após verificar o art. 56, §1º | _preencher_ |
+| Modo aberto-fechado (encerramento aleatório, lance final até 10%) e placar anônimo | Implementação no `Tender` e nos três licitantes; fechado puro rebaixado a contrafactual após verificar o art. 56, §1º | ✅ Revisado e aceito |
 | Recurso (intenção, razões, contrarrazões, decisão, reabertura) | Protocolo `recurso`, regras no ambiente, decisão nos licitantes (BDI por valor esperado, LLM por saída estruturada) | _preencher_ |
 | Pregoeiro e Controle como BDI explícito | Reescrita com desejos, intenções, reconsideração e bibliotecas de planos; saneamento como política; suspeita e investigação no Controle | _preencher_ |
-| Canal entre licitantes | Canal moderado pelo ambiente, prompt neutro, regra de comunicação sensível | _preencher_ |
-| Crenças do BDI | Separação piso × lance típico, dispersão, desistência antecipada com incerteza | _preencher_ |
-| Infraestrutura experimental | Runner YAML com números aleatórios comuns, análise pareada, cache em disco, teto e medidor do LLM, `scripts/validar_llm.py` | _preencher_ |
-| Testes e documentação | 37 testes novos; `requirements.md`, `roles.yaml`, `experimentos.md`; protocolo, modelo formal, threat model e README atualizados | _preencher_ |
+| Canal entre licitantes | Canal moderado pelo ambiente, prompt neutro, regra de comunicação sensível | ✅ Revisado e aceito |
+| Crenças do BDI | Separação piso × lance típico, dispersão, desistência antecipada com incerteza | ✅ Revisado e aceito |
+| Infraestrutura experimental | Runner YAML com números aleatórios comuns, análise pareada, cache em disco, teto e medidor do LLM, `scripts/validar_llm.py` | ✅ Revisado e aceito |
+| Testes e documentação | 37 testes novos; `requirements.md`, `roles.yaml`, `experimentos.md`; protocolo, modelo formal, threat model e README atualizados | ⚠️ Revisado, mantido com alterações |
 
 Defeitos encontrados durante a sessão, todos cobertos por teste: o recurso provido reabria o
 julgamento, mas o Pregoeiro inabilitava de novo pela mesma pendência; o licitante reativo
@@ -63,8 +63,20 @@ de regras de temporada novas.
 
 ### Responsabilidade humana
 
-_Preencher: o que você leu, executou e alterou; quais decisões de projeto foram suas._
+Inicialmente, o autor submeteu à IA a avaliação DSM2 pelo professor, assim como
+suas próprias decisões arquiteturais (como o uso de medidas para aumentar 
+variabilidade de vencedores em relação ao custo pessoal).
 
+As mudanças da primeira sessão foram julgadas insatisfatórias, 
+devido a falta de mecanismo de recurso, assim como ausência de modelo cognitivo
+explicito de agentes pregoeiro e controle.
+Na segunda sessão, foi exigido que estes agentes fossem explicitamente BDI, que
+o mecanismo de recurso fosse criado e que houvesse um modelo de disputa 
+aberto-fechado, assim como correção de erros encontrados no código produzido 
+durante a primeira sessão.
+
+O código final foi revisado pelo autor e julgado como 
+suficiente e satisfatório para a entrega do DSM3.
 ---
 
 ## DSM2
