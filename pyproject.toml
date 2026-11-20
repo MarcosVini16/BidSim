@@ -46,6 +46,7 @@ markers = [
     "unit: componentes isolados",
     "protocol: contrato das máquinas de estado (protocols.yaml)",
     "adversarial: tentativas de violar regras e permissões",
+    "integrity: integridade das mensagens (cópias independentes, evento recebido = publicado)",
     "e2e: cenários ponta a ponta com semente fixa",
     "fault: injeção de falhas",
 ]

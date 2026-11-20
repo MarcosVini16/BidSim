@@ -138,15 +138,15 @@ class Tender:
             self.event_bus.incident("bus_violation", {"offender": event.agent_id, "act": event.action, "reason": reason},
                                     f"Ambiente recusou ato de remetente não credenciado: {reason}")
 
-    def _authentic(self, event: Event) -> bool:
-        """O evento existe na ata com o mesmo autor e ato (não foi forjado fora do barramento)."""
-        h = self.event_bus.history
-        return 0 <= event.evt_id < len(h) and h[event.evt_id].agent_id == event.agent_id and h[event.evt_id].action == event.action
-
     def _screen(self, event: Event, role: Role, check_phase: bool = True) -> str | None:
-        """Triagem comum. Retorna o motivo da recusa ou None."""
-        if not self._authentic(event):
-            return "evento não consta da ata (forjado)"
+        """Triagem comum. Retorna o motivo da recusa ou None.
+
+        A primeira verificação é de integridade: o evento recebido tem de ser **idêntico** ao
+        publicado na ata (``EventBus.authenticate``), não só ter ID, autor e ato legítimos.
+        """
+        reason = self.event_bus.authenticate(event)
+        if reason:
+            return reason
         if event.tender_id != self.id:
             return f"mensagem de outro certame ({event.tender_id})"
         if event.tick > self.tick:

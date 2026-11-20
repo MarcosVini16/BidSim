@@ -1,6 +1,6 @@
 from typing import Any, Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from src.models.acts import Bid
 
@@ -17,7 +17,12 @@ class Event(BaseModel):
     - ``recipient``: em atos privados, só o destinatário (e a auditoria) recebe o evento.
     - ``conversation_id``: identifica a conversa (negociação, diligência, habilitação).
     - ``in_reply_to``: referência causal para auditoria, não canal.
+
+    Imutável (``frozen``): ninguém altera um evento recebido; o barramento entrega a cada
+    destinatário uma cópia profunda independente.
     """
+
+    model_config = ConfigDict(frozen=True)
 
     evt_id: int
     tender_id: int = 0

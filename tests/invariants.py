@@ -62,6 +62,13 @@ def check_season(runner) -> None:
         phases = [str(e.content) for e in evs if e.action == "phase_change"]
         assert phase_path_is_valid(phases), phases
         assert phases[-1] == Phase.CLOSED
+        # integridade: todo valor do placar final foi efetivamente publicado pelo próprio licitante
+        published = {}
+        for e in evs:
+            if e.topic == "proposal":
+                published.setdefault(e.agent_id, set()).add(e.content.price)
+        for a, price in r["final_bids"].items():
+            assert price in published.get(a, set()), f"certame {tid}: lance {price} de {a} não consta da ata"
         if r["status"] in ("adjudicado", "adjudicado_com_vicio"):
             assert r["price"] <= benchmark + 1e-6, "adjudicado acima do valor de referência"
             assert r["winner"] in r["participants"]

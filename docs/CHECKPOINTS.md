@@ -13,7 +13,7 @@ Situação na entrega do DSM3. ✅ concluído · 🟡 parcial · ⬜ pendente ·
 | CP7 | Tools | ➖ | — | O domínio não exige tools externas; o LLM é provedor opcional, não tool. Registrado como limitação |
 | CP8 | Conhecimento/RAG | ➖ | — | Não há corpus externo no escopo; avaliado como extensão futura |
 | CP9 | Memória e estado persistente | 🟡 | Memória entre certames: `history`, `CompetitorModel`, `cost_bias`, `benchmark_belief`, `appeal_success` (BDI), suspeita (Controle), lições e canal (LLM); ata JSONL; cache do LLM em disco | Sem `MemoryStore` SQLite nem TTL; memória é do processo |
-| CP10 | Segurança e observabilidade | ✅ | `docs/threat_model.md`, permissões no barramento, triagem no `Tender`, guardrails do LLM, ata com `rationale` | `tests/adversarial/test_adversarial.py` (40 testes): ação bloqueada antes do efeito |
-| CP11 | Testes | ✅ | `tests/` por grupo: unit, protocol, adversarial, e2e, fault; `tests/invariants.py` | `uv run pytest` → 183 aprovados, 1 pulado (Agno não instalado) |
+| CP10 | Segurança e observabilidade | ✅ | `docs/threat_model.md`, permissões no barramento, triagem no `Tender`, guardrails do LLM, ata com `rationale` | `tests/adversarial/test_adversarial.py` (46 testes) e `tests/integrity/` (40 testes): ação bloqueada antes do efeito; mensagem adulterada recusada |
+| CP11 | Testes | ✅ | `tests/` por grupo: unit, protocol, adversarial, integrity, e2e, fault; `tests/invariants.py` | `uv run pytest` → 229 aprovados, 1 pulado (pacote opcional `agno` não instalado) |
 | CP12 | Experimentos e avaliação | 🟡 | Infraestrutura pronta: `experiments/run.py` (YAML, números aleatórios comuns), `experiments/analyze.py` (IC 95%, comparações pareadas), `docs/experimentos.md`; evidência do DSM3 em `results/` | Falta executar o desenho do DSM4 (com LLM real) e interpretar |
 | CP13 | Integração, documentação e apresentação | 🟡 | `README.md`, `docs/`, `USO_DE_IA.md`, `scripts/package.sh` | Falta relatório final e resultado experimental do DSM4 |

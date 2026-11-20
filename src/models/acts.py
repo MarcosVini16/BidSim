@@ -25,7 +25,8 @@ class Role(StrEnum):
 
 
 class _Strict(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
+    # frozen: o conteúdo de um ato publicado não pode ser alterado por quem o recebe
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
 
 
 def _finite_positive(v: float) -> float:

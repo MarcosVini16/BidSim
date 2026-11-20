@@ -249,16 +249,37 @@ endereçados a eles. Conhecem só o **custo estimado** próprio; o real aparece 
 
 ## Testes
 
-`uv run pytest` na versão entregue: **184 aprovados** (com 1 deles precisando 
-habilitar chave API para LLM - se não, é pulado).
+`uv run pytest`: **230 testes coletados → 229 aprovados e 1 pulado**. O teste pulado
+(`tests/agents/test_llm_bidder.py`) exige o pacote opcional `agno` (`uv sync --extra llm`);
+sem ele, é ignorado. Nenhum teste chama uma API real.
 
 | Grupo (`-m`) | Aprovados | O que protege |
 | --- | --- | --- |
-| `unit` | 81 | barramento, ambiente (aberto-fechado, anonimato, canal, recurso), licitantes, Pregoeiro, Controle |
+| `unit` | 81 (+1 pulado) | barramento, ambiente (aberto-fechado, anonimato, canal, recurso), licitantes, Pregoeiro, Controle |
 | `protocol` | 16 | contrato das 5 máquinas de estado e consistência YAML × catálogo |
-| `adversarial` | 40 | permissões, sigilo, schema, triagem, ordem do protocolo |
+| `adversarial` | 46 | permissões, sigilo, schema, triagem, ordem do protocolo, cópia adulterada de evento |
+| `integrity` | 40 | integridade das mensagens: cópias independentes, evento recebido = evento publicado, temporadas com licitante que adultera percepções ou reapresenta lances adulterados, 8 ordens de execução × 3 configurações |
 | `e2e` | 36 | cenários nomeados, invariantes em 24 temporadas (8 sementes × 3 configurações), infraestrutura experimental |
 | `fault` | 10 | Pregoeiro (no julgamento e no recurso), Controle, licitante e provedor LLM fora do ar; teto de chamadas; agente com bug |
+
+### Integridade das mensagens (correção pós-DSM3)
+
+O feedback do DSM3 mostrou duas falhas: (1) a distribuição usava cópias rasas, e alterar o
+placar recebido por um licitante alterava a caixa postal de outro e a ata; (2) o ambiente
+conferia só `evt_id`, autor e ato, e aceitava uma cópia de lance com o preço trocado de 900
+para 1. Correção:
+
+- o barramento guarda na ata um **retrato** do conteúdo no momento da publicação e entrega
+  **cópias independentes** a cada caixa postal, ao `recorder`, ao `audit_log` e ao próprio
+  publicador; `Event` e os schemas de conteúdo são `frozen`; `history` é uma tupla;
+- `EventBus.authenticate` compara o evento recebido **campo a campo** com o publicado
+  (inclusive o conteúdo e o tipo do conteúdo); `Tender._screen` recusa a diferença como
+  “adulterado”;
+- `check_season` ganhou o invariante “todo valor do placar final foi publicado pelo próprio
+  licitante”.
+
+Os 1.800 certames das evidências do DSM3 reproduzem os mesmos CSVs, byte a byte, depois da
+correção. Custo: a geração das evidências ficou cerca de 1,6× mais lenta (cópias por entrega).
 
 ## Evidências de comportamento coletivo
 
@@ -311,7 +332,7 @@ src/
 protocols.yaml · metrics.yaml · roles.yaml
 docs/      protocolo.md · formal_model.md · requirements.md · threat_model.md · experimentos.md
            CHECKPOINTS.md · arquitetura.mmd
-tests/     unit (env/, agents/) · protocol/ · adversarial/ · e2e/ · fault/ · invariants.py · scenarios.py · doubles.py
+tests/     unit (env/, agents/) · protocol/ · adversarial/ · integrity/ · e2e/ · fault/ · invariants.py · scenarios.py · doubles.py
 experiments/  run.py · analyze.py · exemplo.yaml · dsm3_evidence.py · figures.py
 results/   CSVs, resumos e figuras gerados
 scripts/   validate_llm.py · package.sh

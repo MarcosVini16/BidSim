@@ -1,5 +1,29 @@
 # Uso de IA
 
+## DSM4
+
+### Sessão de 20/11/2026: correções de integridade apontadas no feedback do DSM3
+
+- Ferramenta: Claude (Anthropic), trabalhando na branch `dsm4/integridade-mensagens`.
+- Entrada: o feedback do professor sobre o DSM3 (nota 8,8).
+
+| Parte | Contribuição da IA | Revisão / decisão do autor |
+|---|---|---|
+| Barramento (`event_bus.py`) | Retrato do conteúdo na publicação; cópias independentes por caixa postal, `recorder`, `audit_log` e retorno ao publicador; `history` como tupla; `authenticate` com comparação campo a campo | ⏳ Aguardando revisão |
+| Modelos (`event.py`, `acts.py`) | `Event` e schemas de conteúdo `frozen` | ⏳ Aguardando revisão |
+| Ambiente (`tender.py`) | Triagem passa a usar `EventBus.authenticate` (recusa “adulterado”) | ⏳ Aguardando revisão |
+| Testes | Grupo `integrity` (40 testes) e 6 adversariais novos; dublês `VandalBidder` e `ForgingBidder`; invariante “placar final só com lances publicados”; dois testes antigos reescritos para usar eventos autênticos | ⏳ Aguardando revisão |
+| Documentação | Contagem de testes corrigida (README dizia 184 aprovados; eram 183 + 1 pulado), protocolo, threat model, CHECKPOINTS | ⏳ Aguardando revisão |
+
+### Verificação
+
+- Os testes novos foram rodados contra o código antigo: 44 falham (as duas falhas do
+  feedback reproduzidas); com a correção, todos passam.
+- `uv run pytest`: 229 aprovados, 1 pulado (pacote opcional `agno` não instalado).
+- `uv run python -m experiments.dsm3_evidence` regenera `results/dsm3_*.csv` e o resumo
+  idênticos byte a byte aos da entrega do DSM3.
+- Custo medido: geração das evidências de 4,2 s para 6,8 s.
+
 ## DSM3
 
 ### Ferramenta

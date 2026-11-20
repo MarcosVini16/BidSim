@@ -111,16 +111,31 @@ def test_forged_event_outside_the_bus_is_rejected():
 
 def test_message_from_another_tender_is_rejected():
     env = Env()
+    env.bus.tender_id = 7  # evento autêntico, mas publicado durante outro certame
     e = env.bid(1, 900)
-    env.tender.update([e.model_copy(update={"tender_id": 7})], 0)
+    env.bus.tender_id = 1
+    env.bus.drain_inbox(0)
+    env.tender.update([e], 0)
     assert env.tender.leaderboard == {} and "outro certame" in env.tender.rejections[-1]["reason"]
 
 
 def test_future_tick_is_rejected():
     env = Env()
+    env.bus.tick = 50  # evento autêntico carimbado com tick à frente do relógio do certame
     e = env.bid(1, 900)
-    env.tender.update([e.model_copy(update={"tick": 50})], 0)
+    env.bus.drain_inbox(0)
+    env.tender.update([e], 0)
     assert "tick futuro" in env.tender.rejections[-1]["reason"]
+
+
+@pytest.mark.parametrize("field,value", [("tender_id", 7), ("tick", 50), ("phase", "dispute"), ("recipient", 2),
+                                         ("conversation_id", "x"), ("rationale", "outro")])
+def test_copy_with_any_field_changed_is_rejected_as_tampered(field, value):
+    env = Env()
+    e = env.bid(1, 900)
+    env.bus.drain_inbox(0)
+    env.tender.update([e.model_copy(update={field: value})], 0)
+    assert env.tender.leaderboard == {} and "adulterado" in env.tender.rejections[-1]["reason"]
 
 
 def test_late_proposal_from_previous_phase_is_rejected():

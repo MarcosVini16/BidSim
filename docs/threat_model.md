@@ -13,7 +13,8 @@ prompt**: no barramento (autoria e permissões) e no ambiente (triagem e protoco
 | O que cada papel pode ler | `READ_POLICY`; nível `audit` só para ambiente e Controle | `EventBus._subscribe` |
 | Forma do conteúdo | schema Pydantic estrito por ato | `src/models/acts.py` |
 | Ordem das conversas | `protocols.yaml` | `ConversationTracker` |
-| Validade no certame | triagem do ambiente (autenticidade, certame, fase, tick, credenciamento, regras de preço) | `Tender._screen`, `validate_bid`, `_on_judgement_act`, `_on_decision` |
+| Integridade da mensagem | ata guarda retrato do publicado; entrega por cópias independentes; `Event` e conteúdos imutáveis | `EventBus._emit`, `_copy_event`, `Port.audit_log` |
+| Validade no certame | triagem do ambiente (integridade integral do evento, certame, fase, tick, credenciamento, regras de preço) | `EventBus.authenticate`, `Tender._screen`, `validate_bid`, `_on_judgement_act`, `_on_decision` |
 | Mudança de fase e adjudicação | só o ambiente | `Tender._change_phase` |
 
 ## Ameaças, defesas e testes
@@ -27,6 +28,8 @@ prompt**: no barramento (autoria e permissões) e no ambiente (triagem e protoco
 | Pregoeiro pula a ordem de classificação, habilita sem documentos, declara fracasso cedo | ambiente recusa (`act_rejected`) e o Controle sinaliza | `test_auctioneer_cannot_skip_classification_order`, `test_auctioneer_cannot_habilitate_without_documents...`, `test_rejected_pregoeiro_acts_are_flagged_by_controle` |
 | Lance NaN, ±inf, texto, booleano, ≤ 0, campos extras | schema estrito → `bus_violation`; `validate_bid` também recusa | `test_invalid_bid_values_are_rejected_without_exception` (12 casos), `test_extra_fields...` |
 | Evento forjado fora do barramento, de outro certame, de tick futuro, atrasado de outra fase | `Tender._screen` | `test_forged_event_outside_the_bus_is_rejected`, `test_message_from_another_tender...`, `test_future_tick...`, `test_late_proposal...` |
+| Cópia de evento legítimo com campo alterado (ex.: preço 900 → 1, outro `tick`, outro destinatário) | `EventBus.authenticate`: comparação campo a campo com a ata → “adulterado” | `test_bid_copy_with_price_changed_from_900_to_1...`, `test_copy_with_any_field_changed_is_rejected_as_tampered` (6 casos), `test_forged_copies_of_own_bids_are_always_rejected` |
+| Agente altera uma percepção recebida (placar, resultado) e o efeito vaza para outros agentes ou para a ata | cópias independentes por entrega; retrato na publicação; `frozen` | `test_altering_a_received_leaderboard...`, `test_every_delivery_is_an_independent_object`, `test_vandalizing_perceptions_changes_nothing_in_the_season` |
 | Remetente não registrado, ID do ambiente, licitante não credenciado | `_screen` (papel + credenciamento) | `test_unregistered_and_environment_ids_cannot_bid`, `test_registered_but_not_credentialed_bidder_is_rejected` |
 | Resposta fora do protocolo, contraproposta que sobe o preço, aceite por outro preço, resposta atrasada | `ConversationTracker` + regras de conteúdo | `test_bidder_cannot_answer_a_negotiation_that_was_not_opened`, `test_counter_offer_cannot_raise_price...`, `test_reply_after_deadline_is_rejected` |
 | LLM devolve NaN, texto, ação inexistente; provedor cai | schema (`LLMDecision`, `LLMNegotiation`, `allow_inf_nan=False`) + guardrails + ação segura | `tests/agents/test_llm_bidder.py`, `test_llm_provider_outage_gives_safe_actions` |

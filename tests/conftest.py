@@ -1,4 +1,4 @@
-"""Marca cada teste com o grupo da pasta (unit, protocol, adversarial, e2e, fault).
+"""Marca cada teste com o grupo da pasta (unit, protocol, adversarial, integrity, e2e, fault).
 
 `uv run pytest -m e2e` roda só os cenários ponta a ponta; o README registra a contagem por grupo.
 """
@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-GROUPS = {"protocol": "protocol", "adversarial": "adversarial", "e2e": "e2e", "fault": "fault"}
+GROUPS = {"protocol": "protocol", "adversarial": "adversarial", "integrity": "integrity", "e2e": "e2e", "fault": "fault"}
 
 
 def pytest_collection_modifyitems(items):

@@ -22,6 +22,10 @@ consistentes.
   com o pseudônimo se o placar for anônimo. Tudo fica na ata e o Controle audita.
 - **Recusa nunca é exceção.** Ato inválido vira `bus_violation` (barramento) ou
   `bid_rejected`/`act_rejected` (ambiente), registrados na ata.
+- **Mensagem íntegra.** A ata guarda um retrato do evento no momento da publicação; cada
+  destinatário recebe uma cópia independente e imutável (`Event` e conteúdos `frozen`). O
+  ambiente só processa um evento idêntico, campo a campo, ao publicado com o mesmo `evt_id`
+  (`EventBus.authenticate`); qualquer diferença é recusada como “adulterado”.
 
 ## 2. Evento canônico
 
