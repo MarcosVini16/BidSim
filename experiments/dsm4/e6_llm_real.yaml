@@ -1,0 +1,20 @@
+# E6 · LLM real (H7, exploratória). Roda na máquina do autor, com ANTHROPIC_API_KEY.
+# Antes: uv run python scripts/validate_llm.py --llm anthropic:claude-haiku-5-5 --experiment experiments/dsm4/e6_llm_real.yaml
+# Depois: commit de results/dsm4/e6_llm_real/ e do cache. Par com mock: e6_llm_mock.yaml (mesmas sementes).
+# Reexecução sem chave: troque llm por replay:anthropic:claude-haiku-5-5 (falha se faltar resposta no cache).
+name: dsm4/e6_llm_real
+tenders: 20
+seeds: 10
+llm: anthropic:claude-haiku-5-5   # confirme o identificador do modelo antes de rodar
+llm_cache: results/dsm4/llm_cache.json
+llm_max_calls: 7000               # teto por temporada
+
+base:
+  tender: {dispute_mode: aberto_fechado, confidential_benchmark: true, appeals: true}
+  market: {cost_model: uniforme, cost_range: [700, 900], estimate_noise: 0.05, doc_failure_prob: 0.1}
+  llm_temperature: 0.7
+
+factors:
+  population:
+    - {reativo: 2, bdi: 2, llm: 1}   # o mais barato: rode primeiro
+    - {llm: 5}

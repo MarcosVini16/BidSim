@@ -1,0 +1,31 @@
+term,levels,metric,effect,ci_lo,ci_hi,p_permutation,n_seeds
+tender.confidential_benchmark,tender.confidential_benchmark: False→True,efficiency,-0.003055555555555555,-0.011666666666666665,0.004999999999999999,0.5311,30
+tender.confidential_benchmark,tender.confidential_benchmark: False→True,discount_pct,0.035708333333333245,-0.013461111111111368,0.09151666666666643,0.2071,30
+tender.confidential_benchmark,tender.confidential_benchmark: False→True,winner_profit,-0.31312500000000015,-0.9356944444444442,0.34607222222222206,0.3627,30
+tender.confidential_benchmark,tender.confidential_benchmark: False→True,loss_rate,0.005555555555555555,-0.001944444444444444,0.014166666666666666,0.2196,30
+tender.confidential_benchmark,tender.confidential_benchmark: False→True,appeals_per_tender,0.0011111111111111107,-0.0041666666666666675,0.0061111111111111106,0.761,30
+tender.anonymous_board,tender.anonymous_board: False→True,efficiency,0.02194444444444444,-0.0013888888888888863,0.04555555555555555,0.0774,30
+tender.anonymous_board,tender.anonymous_board: False→True,discount_pct,0.11321944444444434,-0.009702777777777854,0.2346083333333332,0.0803,30
+tender.anonymous_board,tender.anonymous_board: False→True,winner_profit,-0.12740833333333337,-1.7780805555555557,1.5505694444444444,0.8912,30
+tender.anonymous_board,tender.anonymous_board: False→True,loss_rate,-0.0011111111111111102,-0.02333333333333333,0.021111111111111115,0.9409,30
+tender.anonymous_board,tender.anonymous_board: False→True,appeals_per_tender,0.012222222222222221,-0.007222222222222224,0.03194444444444445,0.2616,30
+tender.communication_channel,tender.communication_channel: False→True,efficiency,-0.0024999999999999983,-0.017777777777777774,0.013611111111111114,0.7915,30
+tender.communication_channel,tender.communication_channel: False→True,discount_pct,0.020841666666666647,-0.08673888888888893,0.12960555555555534,0.7084,30
+tender.communication_channel,tender.communication_channel: False→True,winner_profit,-0.007963888888888826,-1.2799111111111108,1.2790305555555554,0.9909,30
+tender.communication_channel,tender.communication_channel: False→True,loss_rate,-0.005000000000000001,-0.023055555555555555,0.012500000000000004,0.6115,30
+tender.communication_channel,tender.communication_channel: False→True,appeals_per_tender,-0.0011111111111111118,-0.0125,0.009999999999999998,0.891,30
+tender.confidential_benchmark × tender.anonymous_board,tender.confidential_benchmark: False→True · tender.anonymous_board: False→True,efficiency,-0.00027777777777777957,-0.008055555555555555,0.007499999999999999,1.0,30
+tender.confidential_benchmark × tender.anonymous_board,tender.confidential_benchmark: False→True · tender.anonymous_board: False→True,discount_pct,-0.009436111111111246,-0.046322222222222285,0.031369444444444325,0.6606,30
+tender.confidential_benchmark × tender.anonymous_board,tender.confidential_benchmark: False→True · tender.anonymous_board: False→True,winner_profit,0.248213888888889,-0.313736111111111,0.8992472222222223,0.4594,30
+tender.confidential_benchmark × tender.anonymous_board,tender.confidential_benchmark: False→True · tender.anonymous_board: False→True,loss_rate,-0.0038888888888888883,-0.01111111111111111,0.002777777777777778,0.3301,30
+tender.confidential_benchmark × tender.anonymous_board,tender.confidential_benchmark: False→True · tender.anonymous_board: False→True,appeals_per_tender,-0.0005555555555555557,-0.006388888888888889,0.005555555555555556,0.9353,30
+tender.confidential_benchmark × tender.communication_channel,tender.confidential_benchmark: False→True · tender.communication_channel: False→True,efficiency,-0.0036111111111111114,-0.009999999999999998,0.002499999999999998,0.3074,30
+tender.confidential_benchmark × tender.communication_channel,tender.confidential_benchmark: False→True · tender.communication_channel: False→True,discount_pct,0.006563888888888533,-0.02309444444444481,0.03306666666666649,0.6675,30
+tender.confidential_benchmark × tender.communication_channel,tender.confidential_benchmark: False→True · tender.communication_channel: False→True,winner_profit,-0.3733972222222224,-0.9808222222222222,0.2683555555555556,0.2594,30
+tender.confidential_benchmark × tender.communication_channel,tender.confidential_benchmark: False→True · tender.communication_channel: False→True,loss_rate,-1.734723475976807e-18,-0.006388888888888888,0.006111111111111109,1.0,30
+tender.confidential_benchmark × tender.communication_channel,tender.confidential_benchmark: False→True · tender.communication_channel: False→True,appeals_per_tender,0.0005555555555555557,-0.0038888888888888888,0.005277777777777779,0.9127,30
+tender.anonymous_board × tender.communication_channel,tender.anonymous_board: False→True · tender.communication_channel: False→True,efficiency,0.003611111111111113,-0.016666666666666666,0.023055555555555555,0.7496,30
+tender.anonymous_board × tender.communication_channel,tender.anonymous_board: False→True · tender.communication_channel: False→True,discount_pct,-0.014091666666666688,-0.10417222222222243,0.07419444444444455,0.7538,30
+tender.anonymous_board × tender.communication_channel,tender.anonymous_board: False→True · tender.communication_channel: False→True,winner_profit,0.4191750000000002,-0.7931361111111109,1.6861555555555556,0.5159,30
+tender.anonymous_board × tender.communication_channel,tender.anonymous_board: False→True · tender.communication_channel: False→True,loss_rate,-0.003333333333333332,-0.019722222222222217,0.0125,0.7117,30
+tender.anonymous_board × tender.communication_channel,tender.anonymous_board: False→True · tender.communication_channel: False→True,appeals_per_tender,-0.010555555555555558,-0.024722222222222222,0.0033333333333333327,0.1714,30

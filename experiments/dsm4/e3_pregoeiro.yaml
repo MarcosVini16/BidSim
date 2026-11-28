@@ -1,0 +1,21 @@
+# E3 · Pregoeiro (H4): o Pregoeiro agrega valor ao julgamento pela regra? Cada política
+# comparada com a regra (1ª variante). Pendência documental 20% para exercitar o saneamento.
+name: dsm4/e3_pregoeiro
+tenders: 30
+seeds: 30
+llm: mock
+
+base:
+  population: {reativo: 2, bdi: 2, llm: 1}
+  tender: {dispute_mode: aberto_fechado, confidential_benchmark: true, appeals: true, judgement_mode: auctioneer}
+  market: {cost_model: uniforme, cost_range: [700, 900], estimate_noise: 0.05, doc_failure_prob: 0.2,
+           doc_sanable_share: 0.6}
+
+variants:
+  - {name: regra, set: {tender.judgement_mode: rule}}
+  - {name: pedido1_sem_saneamento, set: {auctioneer: {negotiation_ask: 0.01, cure_defects: false}}}
+  - {name: pedido2_sem_saneamento, set: {auctioneer: {negotiation_ask: 0.02, cure_defects: false}}}
+  - {name: pedido5_sem_saneamento, set: {auctioneer: {negotiation_ask: 0.05, cure_defects: false}}}
+  - {name: pedido1_com_saneamento, set: {auctioneer: {negotiation_ask: 0.01, cure_defects: true}}}
+  - {name: pedido2_com_saneamento, set: {auctioneer: {negotiation_ask: 0.02, cure_defects: true}}}
+  - {name: pedido5_com_saneamento, set: {auctioneer: {negotiation_ask: 0.05, cure_defects: true}}}

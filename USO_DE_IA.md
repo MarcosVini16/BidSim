@@ -24,6 +24,27 @@
   idênticos byte a byte aos da entrega do DSM3.
 - Custo medido: geração das evidências de 4,2 s para 6,8 s.
 
+### Sessão de 28/11/2026: infraestrutura e rodada dos experimentos com mock
+
+- Ferramenta: Claude (Anthropic), branch `dsm4/experimentos`, a partir do planejamento do
+  DSM4 e das hipóteses H1–H7 aprovadas pelo autor antes da rodada.
+
+| Parte | Contribuição da IA | Revisão / decisão do autor |
+|---|---|---|
+| Runner (`experiments/run.py`) | Variantes nomeadas, falhas por YAML, irregularidades plantadas, ordem de execução, custo de comunicação e uso do LLM por certame, latência, modelo e temperatura no `meta.json` | ⏳ Aguardando revisão |
+| Cliente LLM | Latência por chamada, gravação do cache em lote e atômica, modo só-cache (`replay:`) | ⏳ Aguardando revisão |
+| Agentes plantados (`experiments/planted.py`) | Conluio (movido de `tests/doubles.py`), Pregoeiro que pula a ordem, mensagem sensível, licitante com bug; gabarito do Controle | ⏳ Aguardando revisão |
+| Análise | Holm, d de Cohen pareado, efeitos do fatorial, IC de Wilson; teste de permutação reescrito (~100× mais rápido); `experiments/control_eval.py` com classificação das regras | ⏳ Aguardando revisão; **classificação das regras do Controle precisa de validação** |
+| Experimentos | YAMLs de E1–E6 e S1; rodada com mock (30 sementes, 28.800 certames); `results/dsm4/RESULTADOS.md` (rascunho) | ⏳ Aguardando revisão das interpretações |
+| Demonstração | `scripts/demo.py` com as cinco cenas | ⏳ Aguardando ensaio |
+| Testes | 20 novos (runner, cache e modo só-cache, estatística, classificação) | ⏳ Aguardando revisão |
+
+Verificação: `uv run pytest` 249 aprovados e 1 pulado; as evidências do DSM3 continuam
+idênticas byte a byte; a saída do `exemplo.yaml` não mudou nas colunas existentes. Defeitos
+encontrados durante a sessão: o roteiro do conluio quebrava com orçamento sigiloso (o edital
+passou a publicar a referência nessas variantes) e o teste de permutação era lento demais
+para 30 sementes. Não executado: o E6 com LLM real (sem chave nesta sessão).
+
 ## DSM3
 
 ### Ferramenta

@@ -1,0 +1,18 @@
+# E2b · Interações (H3): fatorial 2^3 sigilo × anonimato × canal, demais condições da
+# configuração completa de E2a. analyze.py gera effects.csv (efeitos principais e interações).
+name: dsm4/e2b_fatorial
+tenders: 30
+seeds: 30
+llm: mock
+
+base:
+  population: {reativo: 2, bdi: 2, llm: 1}
+  tender: {dispute_mode: aberto_fechado, appeals: true}
+  market: {cost_model: uniforme, cost_range: [700, 900], estimate_noise: 0.06, estimate_bias: -0.04,
+           doc_failure_prob: 0.2, doc_sanable_share: 0.6}
+  auctioneer: {cure_defects: false}
+
+factors:
+  tender.confidential_benchmark: [false, true]
+  tender.anonymous_board: [false, true]
+  tender.communication_channel: [false, true]

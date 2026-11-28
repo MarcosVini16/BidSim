@@ -11,8 +11,14 @@ Gera em ``results/<nome>/``:
 - ``summary.csv`` / ``summary.md``: média, desvio e IC 95% (t de Student) por braço;
 - ``by_kind.csv``: participação nas vitórias e lucro por agente, por tipo de licitante;
 - ``comparisons.csv``: para cada fator, diferença **pareada por semente** entre níveis
-  (demais fatores fixos), com IC 95% por bootstrap e p-valor por permutação de sinais.
-  O pareamento é válido porque os braços usam números aleatórios comuns.
+  (demais fatores fixos), com IC 95% por bootstrap, p-valor por permutação de sinais,
+  p ajustado por Holm (família = mesma métrica no experimento) e d de Cohen pareado (dz).
+  O pareamento é válido porque os braços usam números aleatórios comuns. Com ``variants``
+  no YAML, cada variante é comparada só com a primeira (a referência, ex. "completa");
+- ``effects.csv``: num fatorial em que todos os fatores têm 2 níveis, efeitos principais e
+  interações de 2ª ordem como contrastes por semente, com IC 95% por bootstrap;
+- ``pooled.csv``: proporções raras sobre todos os certames do braço (prejuízo, alertas,
+  falhas de agente), com IC de Wilson.
 
 Só usa a biblioteca padrão (figuras opcionais com matplotlib).
 """
@@ -42,7 +48,44 @@ METRICS = {
     "appeals_granted_share": "fração dos recursos providos",
     "alerts_per_tender": "alertas do Controle por certame",
     "channel_posts_per_tender": "mensagens no canal por certame",
+    "events_per_tender": "eventos na ata por certame (custo total de comunicação)",
+    "private_msgs_per_tender": "mensagens privadas por certame (conversas de julgamento e recurso, avisos)",
+    "rejections_per_tender": "atos recusados pelo ambiente por certame",
+    "agent_failures_per_tender": "agentes isolados por falha, por certame",
+    "negotiation_cut": "redução média de preço obtida pelo Pregoeiro na negociação (R$)",
+    "llm_calls_per_tender": "chamadas ao LLM por certame",
+    "llm_tokens_per_tender": "tokens (entrada + saída) do LLM por certame",
 }
+
+
+def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float, float]:
+    """Proporção e IC 95% de Wilson (bom para proporções raras e amostras pequenas)."""
+    if n == 0:
+        return float("nan"), float("nan"), float("nan")
+    p = k / n
+    den = 1 + z * z / n
+    mid = (p + z * z / (2 * n)) / den
+    half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / den
+    return p, max(0.0, mid - half), min(1.0, mid + half)
+
+
+def holm(pvals: list[float]) -> list[float]:
+    """p-valores ajustados por Holm-Bonferroni (NaN fica NaN)."""
+    idx = sorted((i for i, p in enumerate(pvals) if not math.isnan(p)), key=lambda i: pvals[i])
+    out = [float("nan")] * len(pvals)
+    m, running = len(idx), 0.0
+    for rank, i in enumerate(idx):
+        running = max(running, min(1.0, (m - rank) * pvals[i]))
+        out[i] = running
+    return out
+
+
+def cohen_dz(diffs: list[float]) -> float:
+    diffs = [d for d in diffs if d is not None and not math.isnan(d)]
+    if len(diffs) < 2:
+        return float("nan")
+    sd = statistics.stdev(diffs)
+    return statistics.mean(diffs) / sd if sd > 0 else float("nan")
 
 
 def t95(df: int) -> float:
@@ -97,24 +140,41 @@ def season_metrics(rows: list[dict]) -> dict[str, float]:
         "appeals_granted_share": granted / appeals if appeals else float("nan"),
         "alerts_per_tender": sum(len([a for a in r["alerts"].split(";") if a]) for r in rows) / n,
         "channel_posts_per_tender": sum(int(r.get("n_forum_posts") or 0) for r in rows) / n,
+        "events_per_tender": sum(num(r.get("n_events") or 0) for r in rows) / n,
+        "private_msgs_per_tender": sum(num(r.get("n_private") or 0) for r in rows) / n,
+        "rejections_per_tender": sum(num(r.get("n_rejections") or 0) for r in rows) / n,
+        "agent_failures_per_tender": sum(num(r.get("n_agent_failures") or 0) for r in rows) / n,
+        "negotiation_cut": statistics.mean(num(r["price_cut_by_negotiation"]) for r in adj) if adj else float("nan"),
+        "llm_calls_per_tender": sum(num(r.get("llm_calls") or 0) for r in rows) / n,
+        "llm_tokens_per_tender": sum(num(r.get("llm_input_tokens") or 0) + num(r.get("llm_output_tokens") or 0)
+                                     for r in rows) / n,
     }
 
 
-def paired_test(diffs: list[float], rng: random.Random, n_boot: int = 4000) -> tuple[float, float, float, float]:
-    """Média das diferenças, IC 95% por bootstrap e p-valor bilateral por permutação de sinais."""
+def paired_test(diffs: list[float], rng: random.Random, n_boot: int = 4000,
+                n_perm: int = 10000) -> tuple[float, float, float, float]:
+    """Média das diferenças, IC 95% por bootstrap e p-valor bilateral por permutação de sinais.
+
+    Até 14 sementes, a permutação é exata; acima disso, ``n_perm`` sorteios de sinais.
+    (Somas simples em vez de ``statistics.mean``: com centenas de comparações, a diferença
+    de velocidade é de duas ordens de grandeza.)
+    """
     diffs = [d for d in diffs if d is not None and not math.isnan(d)]
-    if len(diffs) < 2:
-        return (statistics.mean(diffs) if diffs else float("nan")), float("nan"), float("nan"), float("nan")
-    m = statistics.mean(diffs)
-    boots = sorted(statistics.mean(rng.choices(diffs, k=len(diffs))) for _ in range(n_boot))
+    n = len(diffs)
+    if n < 2:
+        return (diffs[0] if diffs else float("nan")), float("nan"), float("nan"), float("nan")
+    m = sum(diffs) / n
+    boots = sorted(sum(rng.choices(diffs, k=n)) / n for _ in range(n_boot))
     lo, hi = boots[int(0.025 * n_boot)], boots[int(0.975 * n_boot) - 1]
-    obs = abs(m)
-    if len(diffs) <= 14:  # permutação exata
-        signs = itertools.product((1, -1), repeat=len(diffs))
-        stats = [abs(statistics.mean(s * d for s, d in zip(sg, diffs))) for sg in signs]
+    obs = abs(m) * n - 1e-9
+    if n <= 14:  # permutação exata
+        stats = [abs(sum(sg * d for sg, d in zip(signs, diffs))) for signs in itertools.product((1, -1), repeat=n)]
     else:
-        stats = [abs(statistics.mean(d * rng.choice((1, -1)) for d in diffs)) for _ in range(10000)]
-    p = sum(s >= obs - 1e-12 for s in stats) / len(stats)
+        stats = []
+        for _ in range(n_perm):
+            bits = rng.getrandbits(n)
+            stats.append(abs(sum(d if (bits >> i) & 1 else -d for i, d in enumerate(diffs))))
+    p = sum(st >= obs for st in stats) / len(stats)
     return m, lo, hi, p
 
 
@@ -129,7 +189,9 @@ def main(argv=None):
     args = ap.parse_args(argv)
     folder = Path(args.folder)
     meta = json.loads((folder / "meta.json").read_text(encoding="utf-8"))
-    factors = list(meta["config"]["factors"])
+    has_variants = bool(meta["config"].get("variants"))
+    factors = (["variant"] if has_variants else []) + list(meta["config"]["factors"])
+    reference = meta["config"]["variants"][0]["name"] if has_variants else None
     tenders, agents = read(folder / "tenders.csv"), read(folder / "agents.csv")
     arm_labels = {a["arm"]: a["labels"] for a in meta["arms"]}
 
@@ -181,15 +243,61 @@ def main(argv=None):
             key = tuple(arm_labels[arm][g] for g in others)
             groups[key][arm_labels[arm][f]] = arm
         for key, levels in groups.items():
-            for (la, aa), (lb, ab) in itertools.combinations(sorted(levels.items()), 2):
+            if f == "variant":  # cada variante contra a referência (1ª variante do YAML)
+                pairs = [((reference, levels[reference]), (lv, a)) for lv, a in levels.items() if lv != reference
+                         and reference in levels]
+            else:
+                pairs = list(itertools.combinations(sorted(levels.items()), 2))
+            for (la, aa), (lb, ab) in pairs:
                 for m in METRICS:
                     diffs = [season[(ab, s)][m] - season[(aa, s)][m] for s in seeds if (aa, s) in season and (ab, s) in season]
                     mean, lo, hi, p = paired_test(diffs, rng)
                     comps.append({"factor": f, "fixed": "; ".join(f"{g}={v}" for g, v in zip(others, key)) or "—",
                                   "level_a": la, "level_b": lb, "metric": m, "diff_b_minus_a": mean,
-                                  "ci_lo": lo, "ci_hi": hi, "p_permutation": p, "n_seeds": len(diffs)})
+                                  "ci_lo": lo, "ci_hi": hi, "p_permutation": p, "p_holm": float("nan"),
+                                  "cohen_dz": cohen_dz(diffs), "n_seeds": len(diffs)})
+    for m in METRICS:  # Holm dentro de cada família (mesma métrica no experimento)
+        fam = [c for c in comps if c["metric"] == m]
+        for c, ph in zip(fam, holm([c["p_permutation"] for c in fam])):
+            c["p_holm"] = ph
 
-    for name, rows in (("summary.csv", summary), ("by_kind.csv", by_kind), ("comparisons.csv", comps)):
+    # ---- fatorial 2^k: efeitos principais e interações de 2ª ordem
+    effects = []
+    two_level = [f for f in factors if f != "variant" and len({arm_labels[a][f] for a in arms}) == 2]
+    if len(two_level) >= 2 and len(two_level) == len([f for f in factors if f != "variant"]):
+        lv = {f: sorted({arm_labels[a][f] for a in arms}) for f in two_level}
+        sign = {(a, f): (1 if arm_labels[a][f] == lv[f][1] else -1) for a in arms for f in two_level}
+        terms = [(f,) for f in two_level] + list(itertools.combinations(two_level, 2))
+        for term in terms:
+            for m in ("efficiency", "discount_pct", "winner_profit", "loss_rate", "appeals_per_tender"):
+                per_seed = []
+                for s in seeds:
+                    vals = [(math.prod(sign[(a, f)] for f in term), season[(a, s)][m]) for a in arms if (a, s) in season]
+                    vals = [(w, v) for w, v in vals if not math.isnan(v)]
+                    if len(vals) == len(arms):
+                        per_seed.append(2 * sum(w * v for w, v in vals) / len(vals))
+                mean, lo, hi, p = paired_test(per_seed, rng)
+                effects.append({"term": " × ".join(term), "levels": " · ".join(f"{f}: {lv[f][0]}→{lv[f][1]}" for f in term),
+                                "metric": m, "effect": mean, "ci_lo": lo, "ci_hi": hi, "p_permutation": p,
+                                "n_seeds": len(per_seed)})
+
+    # ---- proporções raras sobre todos os certames do braço (IC de Wilson)
+    pooled = []
+    for arm in arms:
+        rows = [r for (a, _), rs in by_season.items() if a == arm for r in rs]
+        adj = [r for r in rows if r["winner"] not in ("", "None")]
+        losses = sum(num(r["profit_true"]) < 0 for r in adj)
+        alerted = sum(bool(r["alerts"]) for r in rows)
+        failed = sum(num(r.get("n_agent_failures") or 0) > 0 for r in rows)
+        row = {"arm": arm, **arm_labels[arm], "n_tenders": len(rows)}
+        for name, k, n in (("loss", losses, len(adj)), ("tender_with_alert", alerted, len(rows)),
+                           ("tender_with_agent_failure", failed, len(rows))):
+            p, lo, hi = wilson(k, n)
+            row.update({f"{name}_k": k, f"{name}_n": n, f"{name}_rate": p, f"{name}_ci_lo": lo, f"{name}_ci_hi": hi})
+        pooled.append(row)
+
+    for name, rows in (("summary.csv", summary), ("by_kind.csv", by_kind), ("comparisons.csv", comps),
+                       ("effects.csv", effects), ("pooled.csv", pooled)):
         if rows:
             with (folder / name).open("w", newline="", encoding="utf-8") as fh:
                 w = csv.DictWriter(fh, fieldnames=list(rows[0]))
@@ -215,11 +323,19 @@ def main(argv=None):
                                        f"{fmt(r['win_share'], 2)} [{fmt(r['win_share_ci_lo'], 2)}; {fmt(r['win_share_ci_hi'], 2)}]",
                                        f"{fmt(r['profit_per_agent'], 1)} [{fmt(r['profit_ci_lo'], 1)}; {fmt(r['profit_ci_hi'], 1)}]"]) + " |")
     lines += ["", "## Comparações pareadas (b − a), eficiência e deságio", "",
-              "| fator | demais fatores | a | b | métrica | diferença | IC 95% | p |", "| --- | --- | --- | --- | --- | --- | --- | --- |"]
+              "| fator | demais fatores | a | b | métrica | diferença | IC 95% | p | p (Holm) | dz |",
+              "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
     for c in comps:
         if c["metric"] in ("efficiency", "discount_pct"):
             lines.append(f"| {c['factor']} | {c['fixed']} | {c['level_a']} | {c['level_b']} | {c['metric']} | "
-                         f"{fmt(c['diff_b_minus_a'])} | [{fmt(c['ci_lo'])}; {fmt(c['ci_hi'])}] | {fmt(c['p_permutation'])} |")
+                         f"{fmt(c['diff_b_minus_a'])} | [{fmt(c['ci_lo'])}; {fmt(c['ci_hi'])}] | {fmt(c['p_permutation'])} | "
+                         f"{fmt(c['p_holm'])} | {fmt(c['cohen_dz'], 2)} |")
+    if effects:
+        lines += ["", "## Fatorial: efeitos principais e interações (contraste por semente)", "",
+                  "| termo | níveis | métrica | efeito | IC 95% | p |", "| --- | --- | --- | --- | --- | --- |"]
+        for e in effects:
+            lines.append(f"| {e['term']} | {e['levels']} | {e['metric']} | {fmt(e['effect'])} | "
+                         f"[{fmt(e['ci_lo'])}; {fmt(e['ci_hi'])}] | {fmt(e['p_permutation'])} |")
     lines += ["", "Métricas:", ""] + [f"- `{k}`: {v}" for k, v in METRICS.items()]
     (folder / "summary.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     print("\n".join(lines[:12 + len(summary)]))

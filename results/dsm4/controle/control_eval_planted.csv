@@ -1,0 +1,6 @@
+planted,expected_rules,tenders,tender_recall,tender_ci_lo,tender_ci_hi,seasons,season_recall,season_ci_lo,season_ci_hi,expected_alerts,other_alerts
+conluio,preco_alto_baixa_dispersao;proposta_cobertura;rodizio_vencedores,900,1.0,0.9957496977346473,0.9999999999999999,30,1.0,0.8864829086095221,1.0,2685,inabilitacao_revertida (46);formalismo_excessivo (2)
+conluio_com_honestos,preco_alto_baixa_dispersao;proposta_cobertura;rodizio_vencedores,900,1.0,0.9957496977346473,0.9999999999999999,30,1.0,0.8864829086095221,1.0,2636,inabilitacao_revertida (51);formalismo_excessivo (4)
+mensagem_sensivel,comunicacao_sensivel,900,1.0,0.9957496977346473,0.9999999999999999,30,1.0,0.8864829086095221,1.0,900,inabilitacao_revertida (55);formalismo_excessivo (2);recurso_protelatorio (1)
+pregoeiro_derrubado,ato_nao_praticado,900,1.0,0.9957496977346473,0.9999999999999999,30,1.0,0.8864829086095221,1.0,900,
+pregoeiro_fora_de_ordem,ato_recusado_pregoeiro,900,1.0,0.9957496977346473,0.9999999999999999,30,1.0,0.8864829086095221,1.0,900,inabilitacao_revertida (58);formalismo_excessivo (4)

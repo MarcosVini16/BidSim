@@ -40,8 +40,18 @@ uv run --group analysis python -m experiments.analyze results/exemplo --figures
 O YAML declara os fatores (modo de disputa, população, distribuição de custos, incerteza,
 anonimato, canal, políticas do Pregoeiro, parâmetros das estratégias...) e o runner executa o
 produto cartesiano × sementes com **números aleatórios comuns**. A análise agrega por
-temporada e dá IC 95% e comparações pareadas (bootstrap e permutação). Guia completo em
-`docs/experimentos.md`.
+temporada e dá IC 95% e comparações pareadas (bootstrap e permutação, p ajustado por Holm,
+d de Cohen pareado), efeitos de fatoriais e proporções raras com IC de Wilson. Guia completo
+em `docs/experimentos.md`.
+
+Experimentos do DSM4 (hipóteses H1–H7) em `experiments/dsm4/`, resultados em `results/dsm4/`
+(resumo: `results/dsm4/RESULTADOS.md`):
+
+```bash
+uv run python -m experiments.run experiments/dsm4/e2a_ablacoes.yaml        # um experimento
+uv run python -m experiments.control_eval results/dsm4                     # Controle × gabarito
+uv run python scripts/demo.py                                              # demonstração (5 cenas)
+```
 
 ### Licitante LLM
 
@@ -249,17 +259,17 @@ endereçados a eles. Conhecem só o **custo estimado** próprio; o real aparece 
 
 ## Testes
 
-`uv run pytest`: **230 testes coletados → 229 aprovados e 1 pulado**. O teste pulado
+`uv run pytest`: **250 testes coletados → 249 aprovados e 1 pulado**. O teste pulado
 (`tests/agents/test_llm_bidder.py`) exige o pacote opcional `agno` (`uv sync --extra llm`);
 sem ele, é ignorado. Nenhum teste chama uma API real.
 
 | Grupo (`-m`) | Aprovados | O que protege |
 | --- | --- | --- |
-| `unit` | 81 (+1 pulado) | barramento, ambiente (aberto-fechado, anonimato, canal, recurso), licitantes, Pregoeiro, Controle |
+| `unit` | 86 (+1 pulado) | barramento, ambiente (aberto-fechado, anonimato, canal, recurso), licitantes, Pregoeiro, Controle |
 | `protocol` | 16 | contrato das 5 máquinas de estado e consistência YAML × catálogo |
 | `adversarial` | 46 | permissões, sigilo, schema, triagem, ordem do protocolo, cópia adulterada de evento |
 | `integrity` | 40 | integridade das mensagens: cópias independentes, evento recebido = evento publicado, temporadas com licitante que adultera percepções ou reapresenta lances adulterados, 8 ordens de execução × 3 configurações |
-| `e2e` | 36 | cenários nomeados, invariantes em 24 temporadas (8 sementes × 3 configurações), infraestrutura experimental |
+| `e2e` | 51 | cenários nomeados, invariantes em 24 temporadas (8 sementes × 3 configurações), infraestrutura experimental (variantes, falhas, plantados, ordem, cache e modo só-cache) |
 | `fault` | 10 | Pregoeiro (no julgamento e no recurso), Controle, licitante e provedor LLM fora do ar; teto de chamadas; agente com bug |
 
 ### Integridade das mensagens (correção pós-DSM3)

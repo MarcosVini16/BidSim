@@ -1,0 +1,19 @@
+# E4 · Controle (H5): irregularidades plantadas por roteiro (gabarito em experiments/planted.py).
+# Os alertas incorretos vêm das temporadas honestas de E1–E3 e S1; ver experiments/control_eval.py.
+name: dsm4/e4_controle
+tenders: 30
+seeds: 30
+llm: mock
+
+base:
+  population: {reativo: 2, bdi: 2, llm: 1}
+  tender: {dispute_mode: aberto_fechado, confidential_benchmark: true, appeals: true}
+  market: {cost_model: uniforme, cost_range: [700, 900], estimate_noise: 0.05, doc_failure_prob: 0.1}
+
+variants:
+  # o roteiro do conluio usa o valor de referência: nessas variantes o edital o publica
+  - {name: conluio, set: {planted: conluio, tender.confidential_benchmark: false}}               # 3 em rodízio
+  - {name: conluio_com_honestos, set: {planted: conluio_com_honestos, tender.confidential_benchmark: false}}  # + 2 reativos
+  - {name: pregoeiro_fora_de_ordem, set: {planted: pregoeiro_fora_de_ordem}}
+  - {name: mensagem_sensivel, set: {planted: mensagem_sensivel, tender.communication_channel: true}}
+  - {name: pregoeiro_derrubado, set: {faults: [{target: auctioneer, phase: judgement}]}}

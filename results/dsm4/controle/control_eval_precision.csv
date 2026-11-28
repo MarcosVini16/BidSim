@@ -1,0 +1,6 @@
+rule,tp,fp,precision
+proposta_cobertura,4358,1692,0.7203305785123967
+preco_alto_baixa_dispersao,908,121,0.8824101068999028
+comunicacao_sensivel,900,0,1.0
+rodizio_vencedores,55,0,1.0
+recurso_protelatorio,0,25,0.0

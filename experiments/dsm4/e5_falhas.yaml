@@ -1,0 +1,22 @@
+# E5 · Falhas (H6): o sistema se recupera? Cada falha comparada com a mesma temporada sem
+# falha (1ª variante). A falha se repete em todo certame. Pendência documental alta para que
+# haja recursos (a falha no recurso precisa de recurso para acontecer).
+name: dsm4/e5_falhas
+tenders: 30
+seeds: 30
+llm: mock
+
+base:
+  population: {reativo: 2, bdi: 2, llm: 1}
+  tender: {dispute_mode: aberto_fechado, confidential_benchmark: true, appeals: true}
+  market: {cost_model: uniforme, cost_range: [700, 900], estimate_noise: 0.05, doc_failure_prob: 0.3,
+           doc_sanable_share: 0.8}
+
+variants:
+  - {name: sem_falha}
+  - {name: pregoeiro_fora_no_julgamento, set: {faults: [{target: auctioneer, phase: judgement}]}}
+  - {name: pregoeiro_fora_no_recurso, set: {faults: [{target: auctioneer, phase: appeal}]}}
+  - {name: controle_fora, set: {faults: [{target: auditor}]}}
+  - {name: licitante_fora_na_disputa, set: {faults: [{target: "bidder:1", phase: dispute}]}}
+  - {name: licitante_com_bug, set: {planted: licitante_com_bug}}
+  - {name: provedor_llm_fora, set: {llm_outage: true}}

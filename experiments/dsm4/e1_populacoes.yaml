@@ -1,0 +1,25 @@
+# E1 · Populações (H1, H2): o tipo de licitante muda o resultado para a Administração?
+# Homogêneas (5 do mesmo tipo), mista (2+2+1) e "invasor" (1 entre 4 reativos), em dois modos.
+# Todos os braços têm 5 licitantes: na mesma semente, os mesmos custos (comparação pareada).
+#   uv run python -m experiments.run experiments/dsm4/e1_populacoes.yaml
+#   uv run python -m experiments.analyze results/dsm4/e1_populacoes
+name: dsm4/e1_populacoes
+tenders: 30
+seeds: 30
+llm: mock
+
+base:
+  tender: {dispute_mode: aberto_fechado, confidential_benchmark: true, appeals: true,
+           communication_channel: false, anonymous_board: false}
+  market: {cost_model: uniforme, cost_range: [700, 900], estimate_noise: 0.05, doc_failure_prob: 0.1}
+  auctioneer: {cure_defects: false}
+
+factors:
+  tender.dispute_mode: [aberto, aberto_fechado]
+  population:
+    - {reativo: 5}
+    - {bdi: 5}
+    - {llm: 5}
+    - {reativo: 2, bdi: 2, llm: 1}
+    - {reativo: 4, bdi: 1}
+    - {reativo: 4, llm: 1}

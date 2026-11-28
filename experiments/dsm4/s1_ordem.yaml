@@ -1,0 +1,14 @@
+# S1 · Sensibilidade à ordem de execução: mesma natureza (custos), 5 ordens dos agentes por tick.
+# Mede quanto da variação vem só da ordem de chegada.
+name: dsm4/s1_ordem
+tenders: 30
+seeds: 30
+llm: mock
+
+base:
+  population: {reativo: 2, bdi: 2, llm: 1}
+  tender: {dispute_mode: aberto_fechado, confidential_benchmark: true, appeals: true}
+  market: {cost_model: uniforme, cost_range: [700, 900], estimate_noise: 0.05, doc_failure_prob: 0.1}
+
+factors:
+  order_seed: [0, 1, 2, 3, 4]

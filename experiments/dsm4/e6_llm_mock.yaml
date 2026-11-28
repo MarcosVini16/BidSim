@@ -1,0 +1,18 @@
+# E6 · par com mock do LLM real: mesmas sementes e condições, para comparar real × mock.
+# Antes: uv run python scripts/validate_llm.py --llm anthropic:claude-haiku-5-5 --experiment experiments/dsm4/e6_llm_real.yaml
+# Depois: commit de results/dsm4/e6_llm_real/ e do cache. Par com mock: e6_llm_mock.yaml (mesmas sementes).
+# Reexecução sem chave: troque llm por replay:anthropic:claude-haiku-5-5 (falha se faltar resposta no cache).
+name: dsm4/e6_llm_mock
+tenders: 20
+seeds: 10
+llm: mock
+
+base:
+  tender: {dispute_mode: aberto_fechado, confidential_benchmark: true, appeals: true}
+  market: {cost_model: uniforme, cost_range: [700, 900], estimate_noise: 0.05, doc_failure_prob: 0.1}
+  llm_temperature: 0.7
+
+factors:
+  population:
+    - {reativo: 2, bdi: 2, llm: 1}   # o mais barato: rode primeiro
+    - {llm: 5}

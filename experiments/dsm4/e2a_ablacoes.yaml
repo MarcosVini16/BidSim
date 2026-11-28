@@ -1,0 +1,26 @@
+# E2a · Ablações (H3): quanto cada mecanismo contribui? Um mecanismo retirado por vez,
+# sempre comparado com a configuração completa (1ª variante), pareado por semente.
+name: dsm4/e2a_ablacoes
+tenders: 30
+seeds: 30
+llm: mock
+
+base:   # configuração completa
+  population: {reativo: 2, bdi: 2, llm: 1}
+  tender: {dispute_mode: aberto_fechado, confidential_benchmark: true, anonymous_board: true,
+           communication_channel: true, appeals: true, judgement_mode: auctioneer}
+  market: {cost_model: uniforme, cost_range: [700, 900], estimate_noise: 0.06, estimate_bias: -0.04,
+           doc_failure_prob: 0.2, doc_sanable_share: 0.6}
+  auctioneer: {cure_defects: false, always_negotiate: true}
+  auditor: true
+
+variants:
+  - {name: completa}
+  - {name: sem_placar_publico, set: {tender.dispute_mode: fechado}}      # proposta selada: sem estigmergia
+  - {name: sem_anonimato, set: {tender.anonymous_board: false}}
+  - {name: sem_canal, set: {tender.communication_channel: false}}
+  - {name: sem_sigilo, set: {tender.confidential_benchmark: false}}
+  - {name: sem_recursos, set: {tender.appeals: false}}
+  - {name: so_negociacao_obrigatoria, set: {auctioneer.always_negotiate: false}}  # negocia só acima da referência
+  - {name: sem_pregoeiro, set: {tender.judgement_mode: rule}}            # julgamento pela regra de menor preço
+  - {name: sem_controle, set: {auditor: false}}                          # deve não mudar o desfecho (checagem)

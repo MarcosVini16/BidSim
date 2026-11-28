@@ -18,6 +18,7 @@ import json
 import os
 import random
 import re
+import time
 from pathlib import Path
 from typing import Any, Callable, Literal, Protocol, TypeVar
 
@@ -212,12 +213,14 @@ class CachingLLMClient:
     não gasta chamadas, e a resposta reaproveitada é a mesma (reprodutibilidade com LLM real).
     """
 
-    def __init__(self, inner: LLMClient, path: str | Path | None = None):
+    def __init__(self, inner: LLMClient, path: str | Path | None = None, flush_every: int = 20):
         self.inner = inner
         self.model_name = inner.model_name
         self.path = Path(path) if path else None
         self.cache: dict[str, BaseModel | dict] = {}
         self.hits = 0
+        self.flush_every = flush_every  # grava em lote: reescrever o JSON a cada chamada fica quadrático
+        self._dirty = 0
         if self.path and self.path.exists():
             self.cache.update(json.loads(self.path.read_text(encoding="utf-8")))
 
@@ -229,11 +232,41 @@ class CachingLLMClient:
             return hit if isinstance(hit, schema) else schema.model_validate(hit)  # type: ignore[return-value]
         result = self.inner.complete(system, prompt, schema, context)
         self.cache[key] = result
-        if self.path:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            data = {k: (v.model_dump() if isinstance(v, BaseModel) else v) for k, v in self.cache.items()}
-            self.path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        self._dirty += 1
+        if self._dirty >= self.flush_every:
+            self.flush()
         return result
+
+    def flush(self) -> None:
+        """Grava o cache em disco (chamado em lote e ao fim de cada temporada)."""
+        if not self.path or not self._dirty:
+            return
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        data = {k: (v.model_dump() if isinstance(v, BaseModel) else v) for k, v in self.cache.items()}
+        tmp = self.path.with_suffix(self.path.suffix + ".tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(self.path)  # troca atômica: uma interrupção não corrompe o cache
+        self._dirty = 0
+
+
+class CacheMiss(RuntimeError):
+    """Modo só-cache: a resposta não está no cache (a reexecução deixaria de ser idêntica)."""
+
+
+class CacheOnlyClient:
+    """Provedor de mentira para reexecutar um experimento só a partir do cache, sem chave de API.
+
+    Fica no lugar do provedor real, embaixo do ``CachingLLMClient``: toda chamada que chega
+    aqui é uma falta no cache, contada em ``misses`` e recusada com ``CacheMiss``.
+    """
+
+    def __init__(self, model_name: str):
+        self.model_name = model_name
+        self.misses = 0
+
+    def complete(self, system: str, prompt: str, schema: type[T], context: dict) -> T:
+        self.misses += 1
+        raise CacheMiss(f"resposta ausente no cache ({self.model_name}, {prompt_hash(system, prompt)})")
 
 
 class BudgetExceeded(RuntimeError):
@@ -252,13 +285,21 @@ class MeteredLLMClient:
         self.inner = inner
         self.model_name = inner.model_name
         self.max_calls = max_calls
-        self.usage = {"calls": 0, "input_tokens": 0, "output_tokens": 0, "estimated": False, "refused": 0}
+        self.usage = {"calls": 0, "input_tokens": 0, "output_tokens": 0, "estimated": False, "refused": 0,
+                      "errors": 0}
+        self.latencies: list[float] = []  # segundos por chamada bem-sucedida
 
     def complete(self, system: str, prompt: str, schema: type[T], context: dict) -> T:
         if self.max_calls is not None and self.usage["calls"] >= self.max_calls:
             self.usage["refused"] += 1
             raise BudgetExceeded(f"teto de {self.max_calls} chamadas atingido")
-        result = self.inner.complete(system, prompt, schema, context)
+        t0 = time.perf_counter()
+        try:
+            result = self.inner.complete(system, prompt, schema, context)
+        except Exception:
+            self.usage["errors"] += 1
+            raise
+        self.latencies.append(time.perf_counter() - t0)
         self.usage["calls"] += 1
         actual = getattr(self.inner, "last_usage", None) or {}
         if actual.get("input_tokens") is not None:
@@ -269,6 +310,15 @@ class MeteredLLMClient:
             self.usage["input_tokens"] += (len(system) + len(prompt)) // 4
             self.usage["output_tokens"] += len(result.model_dump_json()) // 4
         return result
+
+    def latency_summary(self) -> dict:
+        """Mediana, p95 e máximo da latência por chamada, em segundos."""
+        xs = sorted(self.latencies)
+        if not xs:
+            return {"n": 0}
+        pick = lambda q: xs[min(len(xs) - 1, int(q * (len(xs) - 1) + 0.5))]
+        return {"n": len(xs), "median_s": round(pick(0.5), 3), "p95_s": round(pick(0.95), 3), "max_s": round(xs[-1], 3),
+                "total_s": round(sum(xs), 1)}
 
     def cost_usd(self, usd_per_mtok_in: float, usd_per_mtok_out: float) -> float:
         return (self.usage["input_tokens"] * usd_per_mtok_in + self.usage["output_tokens"] * usd_per_mtok_out) / 1e6
@@ -281,6 +331,25 @@ def _metric(metrics, name):
     if isinstance(v, list):  # algumas versões do Agno guardam uma lista por mensagem
         v = sum(x for x in v if isinstance(x, (int, float)))
     return v if isinstance(v, (int, float)) else None
+
+
+def find_layer(client, cls):
+    """Procura uma camada de um tipo dentro da pilha de clientes (cache -> medidor -> provedor)."""
+    while client is not None:
+        if isinstance(client, cls):
+            return client
+        client = getattr(client, "inner", None)
+    return None
+
+
+def describe_client(client) -> dict:
+    """O que documentar sobre o LLM de uma execução: modelo, temperatura e modo."""
+    if client is None:
+        return {}
+    provider = find_layer(client, AgnoLLMClient)
+    return {"model": client.model_name, "temperature": getattr(provider, "temperature", None),
+            "replay": find_layer(client, CacheOnlyClient) is not None,
+            "cache": str(getattr(find_layer(client, CachingLLMClient), "path", None) or "")}
 
 
 def find_meter(client) -> "MeteredLLMClient | None":
@@ -312,14 +381,28 @@ def make_llm_client(spec: str | None = None, seed: int = 0, temperature: float =
     spec = spec or os.environ.get("BIDSIM_LLM")
     if spec is None:
         spec = "anthropic" if os.environ.get("ANTHROPIC_API_KEY") else "mock"
+    if spec.startswith("replay:"):
+        # Reexecução só a partir do cache, sem chave: ``replay:anthropic:claude-haiku-5-5``
+        if not cache_path or not Path(cache_path).exists():
+            raise ValueError(f"modo replay exige o arquivo de cache ({cache_path!r})")
+        name = _resolve_model_name(spec.removeprefix("replay:"))
+        return CachingLLMClient(MeteredLLMClient(CacheOnlyClient(name), None), cache_path)
     if spec == "mock":
         return MeteredLLMClient(MockLLMClient(seed=seed), max_calls)  # mede chamadas; mock não usa cache
+    provider, _, model_id = _resolve_model_name(spec).partition(":")
+    return CachingLLMClient(MeteredLLMClient(AgnoLLMClient(provider, model_id, temperature), max_calls), cache_path)
+
+
+def _resolve_model_name(spec: str) -> str:
+    """``anthropic`` -> ``anthropic:<modelo padrão>``; ``mock`` fica ``mock``."""
+    if spec == "mock":
+        return spec
     provider, _, model_id = spec.partition(":")
     if not model_id:
         if provider not in DEFAULT_MODELS:
             raise ValueError("use mock, um provedor (anthropic, openai, ollama) ou provedor:modelo")
         model_id = os.environ.get(f"BIDSIM_{provider.upper()}_MODEL", DEFAULT_MODELS[provider])
-    return CachingLLMClient(MeteredLLMClient(AgnoLLMClient(provider, model_id, temperature), max_calls), cache_path)
+    return f"{provider}:{model_id}"
 
 
 def to_json(data: Any) -> str:

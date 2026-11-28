@@ -1,0 +1,7 @@
+fault,tenders,inference_alerts,tender_rate,ci_lo,ci_hi,rules
+controle_fora,900,0,0.0,4.336808689942018e-19,0.004250302265352689,
+licitante_com_bug,900,845,0.9366666666666666,0.9188237697193512,0.9507976329689073,proposta_cobertura (843);preco_alto_baixa_dispersao (2)
+licitante_fora_na_disputa,900,845,0.9366666666666666,0.9188237697193512,0.9507976329689073,proposta_cobertura (843);preco_alto_baixa_dispersao (2)
+pregoeiro_fora_no_julgamento,900,0,0.0,4.336808689942018e-19,0.004250302265352689,
+pregoeiro_fora_no_recurso,900,0,0.0,4.336808689942018e-19,0.004250302265352689,
+provedor_llm_fora,900,4,0.0044444444444444444,0.0017296462617041788,0.011371764427956486,preco_alto_baixa_dispersao (4)
