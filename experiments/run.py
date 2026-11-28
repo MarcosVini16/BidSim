@@ -361,8 +361,11 @@ def main(argv=None):
     p.add_argument("--workers", type=int, default=None, help="processos em paralelo (padrão: 1 com LLM real, 4 com mock)")
     p.add_argument("--out", default=None, help="pasta de saída (padrão: results/<name>)")
     p.add_argument("--dry-run", action="store_true", help="só lista os braços e o número de temporadas")
+    p.add_argument("--llm", default=None, help="substitui o llm do YAML (ex.: replay:anthropic:claude-haiku-5-5)")
     args = p.parse_args(argv)
     spec = load(args.config)
+    if args.llm:
+        spec["llm"] = args.llm
     all_arms = arms(spec)
     jobs = [{"arm": a, "seed": s, "spec": spec} for a in all_arms for s in spec["seeds"]]
     print(f"{spec['name']}: {len(all_arms)} braço(s) × {len(spec['seeds'])} semente(s) × {spec['tenders']} certames "
