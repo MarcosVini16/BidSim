@@ -259,7 +259,7 @@ endereçados a eles. Conhecem só o **custo estimado** próprio; o real aparece 
 
 ## Testes
 
-`uv run pytest`: **250 testes coletados → 249 aprovados e 1 pulado**. O teste pulado
+`uv run pytest`: **251 testes coletados → 250 aprovados e 1 pulado**. O teste pulado
 (`tests/agents/test_llm_bidder.py`) exige o pacote opcional `agno` (`uv sync --extra llm`);
 sem ele, é ignorado. Nenhum teste chama uma API real.
 
@@ -269,7 +269,7 @@ sem ele, é ignorado. Nenhum teste chama uma API real.
 | `protocol` | 16 | contrato das 5 máquinas de estado e consistência YAML × catálogo |
 | `adversarial` | 46 | permissões, sigilo, schema, triagem, ordem do protocolo, cópia adulterada de evento |
 | `integrity` | 40 | integridade das mensagens: cópias independentes, evento recebido = evento publicado, temporadas com licitante que adultera percepções ou reapresenta lances adulterados, 8 ordens de execução × 3 configurações |
-| `e2e` | 51 | cenários nomeados, invariantes em 24 temporadas (8 sementes × 3 configurações), infraestrutura experimental (variantes, falhas, plantados, ordem, cache e modo só-cache) |
+| `e2e` | 52 | cenários nomeados, invariantes em 24 temporadas (8 sementes × 3 configurações), infraestrutura experimental (variantes, falhas, plantados, ordem, cache e modo só-cache) |
 | `fault` | 10 | Pregoeiro (no julgamento e no recurso), Controle, licitante e provedor LLM fora do ar; teto de chamadas; agente com bug |
 
 ### Integridade das mensagens (correção pós-DSM3)

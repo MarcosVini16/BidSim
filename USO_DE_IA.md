@@ -35,7 +35,7 @@
 | Cliente LLM | Latência por chamada, gravação do cache em lote e atômica, modo só-cache (`replay:`) | ⏳ Aguardando revisão |
 | Agentes plantados (`experiments/planted.py`) | Conluio (movido de `tests/doubles.py`), Pregoeiro que pula a ordem, mensagem sensível, licitante com bug; gabarito do Controle | ⏳ Aguardando revisão |
 | Análise | Holm, d de Cohen pareado, efeitos do fatorial, IC de Wilson; teste de permutação reescrito (~100× mais rápido); `experiments/control_eval.py` com classificação das regras | ⏳ Aguardando revisão; **classificação das regras do Controle precisa de validação** |
-| Experimentos | YAMLs de E1–E6 e S1; rodada com mock (30 sementes, 28.800 certames); `results/dsm4/RESULTADOS.md` (rascunho) | ⏳ Aguardando revisão das interpretações |
+| Experimentos | YAMLs de E1–E6 e S1; rodada com mock (30 sementes, 47.700 certames); `results/dsm4/RESULTADOS.md` (rascunho) | ⏳ Aguardando revisão das interpretações |
 | Demonstração | `scripts/demo.py` com as cinco cenas | ⏳ Aguardando ensaio |
 | Testes | 20 novos (runner, cache e modo só-cache, estatística, classificação) | ⏳ Aguardando revisão |
 
@@ -44,6 +44,18 @@ idênticas byte a byte; a saída do `exemplo.yaml` não mudou nas colunas existe
 encontrados durante a sessão: o roteiro do conluio quebrava com orçamento sigiloso (o edital
 passou a publicar a referência nessas variantes) e o teste de permutação era lento demais
 para 30 sementes. Não executado: o E6 com LLM real (sem chave nesta sessão).
+
+### Sessão de 01/12/2026: análise do E6 e relatório final
+
+- O autor rodou o E6 com o Claude Haiku 5.5 na própria máquina (passo humano) e subiu CSVs e cache.
+- A IA: verificou a reexecução só a partir do cache (CSVs idênticos; 33 faltas = chamadas que
+  falharam no provedor); passou a gravar erros do provedor no cache (`--allow-misses` para o
+  cache antigo); escreveu `experiments/compare.py` (comparação pareada real × mock); revisou a H5
+  depois de ver que `proposta_cobertura` dispara com o LLM real; corrigiu a contagem total de
+  certames (47.700 com mock, não 28.800); redigiu o relatório final (doc "BidSim — Relatório
+  final (DSM4)").
+- ⏳ Aguardando o autor: custo do E6 em US$, validação da classificação das regras do Controle e
+  revisão das interpretações do relatório.
 
 ## DSM3
 
