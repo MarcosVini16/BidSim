@@ -362,6 +362,9 @@ def main(argv=None):
     p.add_argument("--out", default=None, help="pasta de saída (padrão: results/<name>)")
     p.add_argument("--dry-run", action="store_true", help="só lista os braços e o número de temporadas")
     p.add_argument("--llm", default=None, help="substitui o llm do YAML (ex.: replay:anthropic:claude-haiku-5-5)")
+    p.add_argument("--allow-misses", type=int, default=0,
+                   help="replay: tolera até N faltas no cache (chamadas que falharam no provedor em caches "
+                        "gravados antes de os erros irem para o cache); confira que os CSVs saem idênticos")
     args = p.parse_args(argv)
     spec = load(args.config)
     if args.llm:
@@ -408,8 +411,10 @@ def main(argv=None):
     print(f"Pronto em {meta['seconds']}s -> {out} (falhas de agente isoladas: {failures}; chamadas LLM: {usage['calls']})")
     if latency:
         print(f"Latência do LLM: mediana {latency['median_s']}s, p95 {latency['p95_s']}s, total {latency['total_s']}s")
-    if misses:
+    if misses > args.allow_misses:
         sys.exit(f"ERRO: {misses} resposta(s) ausente(s) no cache: a reexecução não é idêntica à original.")
+    if misses:
+        print(f"Aviso: {misses} falta(s) no cache toleradas (--allow-misses {args.allow_misses}); compare os CSVs.")
 
 
 if __name__ == "__main__":

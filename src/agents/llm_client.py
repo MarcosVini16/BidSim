@@ -229,8 +229,19 @@ class CachingLLMClient:
         if key in self.cache:
             self.hits += 1
             hit = self.cache[key]
+            if isinstance(hit, dict) and "__error__" in hit:
+                raise CachedCallError(hit["__error__"])  # a chamada original falhou: reproduz a falha
             return hit if isinstance(hit, schema) else schema.model_validate(hit)  # type: ignore[return-value]
-        result = self.inner.complete(system, prompt, schema, context)
+        try:
+            result = self.inner.complete(system, prompt, schema, context)
+        except (BudgetExceeded, CacheMiss):
+            raise
+        except Exception as exc:
+            # Erros do provedor também vão para o cache: o agente cai na ação segura, e o modo
+            # só-cache precisa reproduzir essa falha para a reexecução ser idêntica.
+            self.cache[key] = {"__error__": f"{type(exc).__name__}: {exc}"[:300]}
+            self._dirty += 1
+            raise
         self.cache[key] = result
         self._dirty += 1
         if self._dirty >= self.flush_every:
@@ -247,6 +258,10 @@ class CachingLLMClient:
         tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
         tmp.replace(self.path)  # troca atômica: uma interrupção não corrompe o cache
         self._dirty = 0
+
+
+class CachedCallError(RuntimeError):
+    """Reprodução, a partir do cache, de uma chamada que falhou na execução original."""
 
 
 class CacheMiss(RuntimeError):

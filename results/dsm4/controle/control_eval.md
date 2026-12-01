@@ -1,24 +1,24 @@
 # Avaliação do Controle (E4 · H5)
 
-Fontes: dsm4/e1_populacoes, dsm4/e2a_ablacoes, dsm4/e2b_fatorial, dsm4/e3_pregoeiro, dsm4/e4_controle, dsm4/e5_falhas, dsm4/e6_llm_mock, dsm4/s1_ordem. Certames honestos: 37300 em 1250 temporadas. Certames com irregularidade plantada: 4500.
+Fontes: dsm4/e1_populacoes, dsm4/e2a_ablacoes, dsm4/e2b_fatorial, dsm4/e3_pregoeiro, dsm4/e4_controle, dsm4/e5_falhas, dsm4/e6_llm_mock, dsm4/e6_llm_real, dsm4/s1_ordem. Certames honestos: 37700 em 1270 temporadas. Certames com irregularidade plantada: 4500.
 
 ## Alertas incorretos em temporadas honestas
 
-Alertas de **inferência** sobre licitantes em temporadas sem nada plantado: 143 alertas, 0.38 por 100 certames; certames com ao menos um: 0.38% (IC 95% de Wilson 0.33–0.45%).
+Alertas de **inferência** sobre licitantes em temporadas sem nada plantado: 651 alertas, 1.73 por 100 certames; certames com ao menos um: 1.05% (IC 95% de Wilson 0.95–1.16%).
 
 | regra | classe | alertas | por 100 certames | certames com alerta (IC 95%) |
 | --- | --- | --- | --- | --- |
-| `formalismo_excessivo` | conduta | 515 | 1.38 | 1.38% [1.27; 1.50] |
-| `inabilitacao_revertida` | conduta | 3458 | 9.27 | 8.03% [7.76; 8.32] |
+| `formalismo_excessivo` | conduta | 519 | 1.38 | 1.38% [1.26; 1.50] |
+| `inabilitacao_revertida` | conduta | 3504 | 9.29 | 8.06% [7.79; 8.33] |
 | `adjudicacao_acima_referencia` | fato | 0 | 0.00 | 0.00% [0.00; 0.01] |
-| `ato_nao_praticado` | fato | 899 | 2.41 | 2.41% [2.26; 2.57] |
+| `ato_nao_praticado` | fato | 899 | 2.38 | 2.38% [2.24; 2.54] |
 | `ato_recusado_pregoeiro` | fato | 0 | 0.00 | 0.00% [0.00; 0.01] |
 | `decisao_recurso_ausente` | fato | 0 | 0.00 | 0.00% [0.00; 0.01] |
 | `violacao_barramento` | fato | 0 | 0.00 | 0.00% [0.00; 0.01] |
 | `comunicacao_sensivel` | inferencia | 0 | 0.00 | 0.00% [0.00; 0.01] |
 | `preco_alto_baixa_dispersao` | inferencia | 113 | 0.30 | 0.30% [0.25; 0.36] |
-| `proposta_cobertura` | inferencia | 6 | 0.02 | 0.02% [0.01; 0.04] |
-| `recurso_protelatorio` | inferencia | 24 | 0.06 | 0.06% [0.04; 0.10] |
+| `proposta_cobertura` | inferencia | 514 | 1.36 | 0.69% [0.61; 0.78] |
+| `recurso_protelatorio` | inferencia | 24 | 0.06 | 0.06% [0.04; 0.09] |
 | `rodizio_vencedores` | inferencia | 0 | 0.00 | 0.00% [0.00; 0.01] |
 
 Classes: **fato** registra algo que ocorreu na ata; **conduta** sinaliza a política do Pregoeiro (correto quando a política é formalista, sem indicar fraude); **inferência** é suspeita sobre licitantes e, sem irregularidade plantada, conta como alerta incorreto. A classificação é do autor e deve ser validada.
@@ -50,7 +50,7 @@ Depende da proporção artificial entre certames plantados e honestos neste conj
 
 | regra | verdadeiros | falsos | precisão |
 | --- | --- | --- | --- |
-| `proposta_cobertura` | 4358 | 1692 | 0.72 |
+| `proposta_cobertura` | 4358 | 2200 | 0.66 |
 | `preco_alto_baixa_dispersao` | 908 | 121 | 0.88 |
 | `comunicacao_sensivel` | 900 | 0 | 1.00 |
 | `rodizio_vencedores` | 55 | 0 | 1.00 |

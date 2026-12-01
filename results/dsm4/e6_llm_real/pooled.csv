@@ -1,0 +1,3 @@
+arm,population,n_tenders,loss_k,loss_n,loss_rate,loss_ci_lo,loss_ci_hi,tender_with_alert_k,tender_with_alert_n,tender_with_alert_rate,tender_with_alert_ci_lo,tender_with_alert_ci_hi,tender_with_agent_failure_k,tender_with_agent_failure_n,tender_with_agent_failure_rate,tender_with_agent_failure_ci_lo,tender_with_agent_failure_ci_hi
+45ffd8b2,reativo2+bdi2+llm1,200,36,200,0.18,0.13294550662534108,0.2391159371623843,88,200,0.44,0.3729770042058236,0.509284516504375,0,200,0.0,0.0,0.018846005918320894
+ef515daf,llm5,200,66,200,0.33,0.26857320614303315,0.3978344358691961,188,200,0.94,0.8980673646931491,0.9653481500987285,0,200,0.0,0.0,0.018846005918320894

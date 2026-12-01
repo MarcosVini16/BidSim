@@ -151,3 +151,24 @@ def test_meter_records_latency():
     llm_season(client)
     lat = client.latency_summary()
     assert lat["n"] == client.usage["calls"] > 0 and lat["p95_s"] >= lat["median_s"] >= 0
+
+
+def test_provider_errors_are_cached_so_replay_has_no_misses(tmp_path):
+    from src.agents.llm_client import ScriptedLLMClient
+    calls = {"n": 0}
+    mock = MockLLMClient(seed=3)
+
+    def flaky(schema, ctx, prompt):  # a cada 4 chamadas, o provedor falha
+        calls["n"] += 1
+        if calls["n"] % 4 == 0:
+            raise ConnectionError("provedor instável")
+        return mock.complete("s", prompt, schema, ctx)
+
+    path = tmp_path / "cache.json"
+    live = CachingLLMClient(MeteredLLMClient(ScriptedLLMClient(flaky)), path)
+    first = llm_season(live)
+    live.flush()
+    assert any("__error__" in v for v in json.loads(path.read_text()).values())
+    replay = CachingLLMClient(MeteredLLMClient(CacheOnlyClient(live.model_name)), path)  # pilha do modo replay
+    assert llm_season(replay) == first
+    assert find_layer(replay, CacheOnlyClient).misses == 0
