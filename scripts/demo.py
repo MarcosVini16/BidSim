@@ -8,7 +8,7 @@ Cada cena roda um cenário reprodutível e mostra o trecho da ata que prova o co
 (filtrado por ``conversation_id`` quando há conversa). Nada aqui chama API externa.
 
 0 · Integridade: os dois testes do professor, agora recusados.
-1 · Negociação: o Pregoeiro pede redução e o preço cai.
+1 · Negociação: o Pregoeiro pede redução, o licitante contrapropõe e o preço cai.
 2 · Recurso: inabilitação por pendência sanável, recurso provido, julgamento reaberto.
 3 · Irregularidade: o Controle detecta um rodízio combinado (plantado por roteiro).
 4 · Falha: o Pregoeiro cai no julgamento; o certame termina e o Controle aponta o vício.
@@ -57,6 +57,13 @@ def show(events, limit=None):
         print(f"  t{e.tick:>3} {str(e.phase)[:10]:<10} {who(e.agent_id):<12}{to:<15} {e.action:<20} {short(e.content)}")
 
 
+def population(agents):
+    from src.agents.base_bidder import BaseBidder
+
+    kinds = ", ".join(f"{a.agent_id}={a.kind}" for a in agents if isinstance(a, BaseBidder))
+    print(f"  Licitantes: {kinds} · Pregoeiro e Controle presentes\n")
+
+
 def ok(text):
     print(f"\n  ✔ {text}")
 
@@ -93,35 +100,38 @@ def scene_0():
 
 
 def scene_1():
-    title(1, "Negociação (orçamento sigiloso, Pregoeiro pede redução)")
-    runner, _ = scenarios.default(n=10, seed=4, mode="fechado", confidential=True)
-    results = runner.run()
-    r = next(r for r in results if r["negotiated"] and r["price"] < r["price_after_dispute"])
+    title(1, "Negociação (aberto-fechado, orçamento sigiloso, Pregoeiro pede redução)")
+    runner, agents = scenarios.default(n=1, seed=3, mode="aberto_fechado", confidential=True)
+    population(agents)
+    r = runner.run()[0]
     evs = [e for e in runner.event_bus.history if e.tender_id == r["tender_id"]]
-    conv = next(e.conversation_id for e in evs if e.action == "negotiation_request")
-    print(f"  Certame {r['tender_id']}: menor proposta {r['price_after_dispute']:.2f} (referência sigilosa {r['benchmark']:.0f}).\n")
-    show([e for e in evs if e.conversation_id == conv])
-    show([e for e in evs if e.action in ("habilitate", "tender_result")])
-    ok(f"preço adjudicado {r['price']:.2f}: o Pregoeiro reduziu {r['price_after_dispute'] - r['price']:.2f}.")
+    print(f"  Certame {r['tender_id']}: melhor lance {r['price_after_dispute']:.2f} (referência sigilosa {r['benchmark']:.0f}, "
+          f"só o Pregoeiro conhece).\n")
+    show([e for e in evs if e.topic == "judgement" or e.action in ("habilitate", "tender_result")])
+    ok(f"preço adjudicado {r['price']:.2f}: o Pregoeiro reduziu {r['price_after_dispute'] - r['price']:.2f} "
+       "em duas rodadas de contraproposta.")
 
 
 def scene_2():
     title(2, "Recurso (pendência sanável, recurso provido, julgamento reaberto)")
     market = MarketConfig(doc_failure_prob=0.6, doc_sanable_share=1.0)
-    runner, _ = scenarios.default(n=8, seed=4, market=market)
+    runner, agents = scenarios.default(n=8, seed=4, market=market)
+    population(agents)
     results = runner.run()
     r = next(r for r in results if any(a["outcome"] == "provido" for a in r["appeals"]))
     evs = [e for e in runner.event_bus.history if e.tender_id == r["tender_id"]]
     acts = ("inhabilitate", "winner_declared", "appeal_intent", "appeal_reasons", "counter_reasons", "appeal_granted",
             "appeal_denied", "habilitate", "tender_result")
     show([e for e in evs if e.action in acts or (e.action == "phase_change" and e.content in (Phase.APPEAL, Phase.JUDGEMENT))])
-    a = next(a for a in r["appeals"] if a["outcome"] == "provido")
-    ok(f"recurso de {who(a['appellant'])} ({a['ground']}) provido; vencedor final: {who(r['winner'])} a {r['price']:.2f}.")
+    granted = [who(a["appellant"]) for a in r["appeals"] if a["outcome"] == "provido"]
+    ok(f"{len(granted)} recurso(s) provido(s) ({', '.join(granted)}); julgamento reaberto; "
+       f"vencedor final: {who(r['winner'])} a {r['price']:.2f}.")
 
 
 def scene_3():
     title(3, "Irregularidade: rodízio combinado (plantado por roteiro, gabarito do Controle)")
-    runner, _ = scenarios.colluders(n=12, seed=3)
+    runner, agents = scenarios.colluders(n=12, seed=3)
+    population(agents)
     results = runner.run()
     print("  Vencedores por certame: " + " ".join(str(r["winner"]) for r in results))
     seen = set()
@@ -137,7 +147,8 @@ def scene_3():
 
 def scene_4():
     title(4, "Falha: o Pregoeiro cai no julgamento")
-    runner, _ = scenarios.default(n=1, seed=11)
+    runner, agents = scenarios.default(n=1, seed=11)
+    population(agents)
     runner.kill(AUCTIONEER_ID, at_phase=Phase.JUDGEMENT)
     r = runner.run()[0]
     evs = [e for e in runner.event_bus.history if e.tender_id == r["tender_id"]]
