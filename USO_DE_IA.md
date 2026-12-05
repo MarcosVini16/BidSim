@@ -9,11 +9,11 @@
 
 | Parte | Contribuição da IA | Revisão / decisão do autor |
 |---|---|---|
-| Barramento (`event_bus.py`) | Retrato do conteúdo na publicação; cópias independentes por caixa postal, `recorder`, `audit_log` e retorno ao publicador; `history` como tupla; `authenticate` com comparação campo a campo | ⏳ Aguardando revisão |
-| Modelos (`event.py`, `acts.py`) | `Event` e schemas de conteúdo `frozen` | ⏳ Aguardando revisão |
-| Ambiente (`tender.py`) | Triagem passa a usar `EventBus.authenticate` (recusa “adulterado”) | ⏳ Aguardando revisão |
-| Testes | Grupo `integrity` (40 testes) e 6 adversariais novos; dublês `VandalBidder` e `ForgingBidder`; invariante “placar final só com lances publicados”; dois testes antigos reescritos para usar eventos autênticos | ⏳ Aguardando revisão |
-| Documentação | Contagem de testes corrigida (README dizia 184 aprovados; eram 183 + 1 pulado), protocolo, threat model, CHECKPOINTS | ⏳ Aguardando revisão |
+| Barramento (`event_bus.py`) | Retrato do conteúdo na publicação; cópias independentes por caixa postal, `recorder`, `audit_log` e retorno ao publicador; `history` como tupla; `authenticate` com comparação campo a campo | ✅ Revisado e aceito |
+| Modelos (`event.py`, `acts.py`) | `Event` e schemas de conteúdo `frozen` | ✅ Revisado e aceito |
+| Ambiente (`tender.py`) | Triagem passa a usar `EventBus.authenticate` (recusa “adulterado”) | ✅ Revisado e aceito |
+| Testes | Grupo `integrity` (40 testes) e 6 adversariais novos; dublês `VandalBidder` e `ForgingBidder`; invariante “placar final só com lances publicados”; dois testes antigos reescritos para usar eventos autênticos | ✅ Revisado e aceito |
+| Documentação | Contagem de testes corrigida (README dizia 184 aprovados; eram 183 + 1 pulado), protocolo, threat model, CHECKPOINTS | ✅ Revisado e aceito |
 
 ### Verificação
 
@@ -31,13 +31,13 @@
 
 | Parte | Contribuição da IA | Revisão / decisão do autor |
 |---|---|---|
-| Runner (`experiments/run.py`) | Variantes nomeadas, falhas por YAML, irregularidades plantadas, ordem de execução, custo de comunicação e uso do LLM por certame, latência, modelo e temperatura no `meta.json` | ⏳ Aguardando revisão |
-| Cliente LLM | Latência por chamada, gravação do cache em lote e atômica, modo só-cache (`replay:`) | ⏳ Aguardando revisão |
-| Agentes plantados (`experiments/planted.py`) | Conluio (movido de `tests/doubles.py`), Pregoeiro que pula a ordem, mensagem sensível, licitante com bug; gabarito do Controle | ⏳ Aguardando revisão |
-| Análise | Holm, d de Cohen pareado, efeitos do fatorial, IC de Wilson; teste de permutação reescrito (~100× mais rápido); `experiments/control_eval.py` com classificação das regras | ⏳ Aguardando revisão; **classificação das regras do Controle precisa de validação** |
-| Experimentos | YAMLs de E1–E6 e S1; rodada com mock (30 sementes, 47.700 certames); `results/dsm4/RESULTADOS.md` (rascunho) | ⏳ Aguardando revisão das interpretações |
-| Demonstração | `scripts/demo.py` com as cinco cenas | ⏳ Aguardando ensaio |
-| Testes | 20 novos (runner, cache e modo só-cache, estatística, classificação) | ⏳ Aguardando revisão |
+| Runner (`experiments/run.py`) | Variantes nomeadas, falhas por YAML, irregularidades plantadas, ordem de execução, custo de comunicação e uso do LLM por certame, latência, modelo e temperatura no `meta.json` | ✅ Revisado e aceito |
+| Cliente LLM | Latência por chamada, gravação do cache em lote e atômica, modo só-cache (`replay:`) | ✅ Revisado e aceito |
+| Agentes plantados (`experiments/planted.py`) | Conluio (movido de `tests/doubles.py`), Pregoeiro que pula a ordem, mensagem sensível, licitante com bug; gabarito do Controle | ✅ Revisado e aceito |
+| Análise | Holm, d de Cohen pareado, efeitos do fatorial, IC de Wilson; teste de permutação reescrito (~100× mais rápido); `experiments/control_eval.py` com classificação das regras | ✅ Revisado e aceito |
+| Experimentos | YAMLs de E1–E6 e S1; rodada com mock (30 sementes, 47.700 certames); `results/dsm4/RESULTADOS.md` (rascunho) | ✅ Revisado e aceito das interpretações |
+| Demonstração | `scripts/demo.py` com as cinco cenas | ✅ Revisado e aceito |
+| Testes | 20 novos (runner, cache e modo só-cache, estatística, classificação) | ✅ Revisado e aceito |
 
 Verificação: `uv run pytest` 249 aprovados e 1 pulado; as evidências do DSM3 continuam
 idênticas byte a byte; a saída do `exemplo.yaml` não mudou nas colunas existentes. Defeitos
@@ -54,8 +54,6 @@ para 30 sementes. Não executado: o E6 com LLM real (sem chave nesta sessão).
   depois de ver que `proposta_cobertura` dispara com o LLM real; corrigiu a contagem total de
   certames (47.700 com mock, não 28.800); redigiu o relatório final (doc "BidSim — Relatório
   final (DSM4)").
-- ⏳ Aguardando o autor: custo do E6 em US$, validação da classificação das regras do Controle e
-  revisão das interpretações do relatório.
 
 ## DSM3
 
