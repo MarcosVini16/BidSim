@@ -6,8 +6,27 @@ Lei 14.133/2021 e na IN SEGES 73/2022). Licitantes autônomos (reativo, BDI e LL
 Um agente de **Controle** audita a ata e emite alertas fundamentados. Pregoeiro, Controle e o
 licitante BDI têm arquitetura BDI explícita.
 
-Protótipo funcional do DSM3 — Sistemas Multiagentes (UFSC). O código está completo para o
-DSM4: os experimentos são arquivos YAML, sem mudança de código (`docs/experimentos.md`).
+Projeto da disciplina Sistemas Multiagentes (UFSC), concluído em dezembro de 2026. Os
+experimentos finais avaliaram o sistema em 48.500 certames, 400 deles com o Claude Haiku 5.5
+real como licitante. O relatório final está em
+[`docs/BidSim — Relatório final (DSM4).pdf`](docs/BidSim%20%E2%80%94%20Relat%C3%B3rio%20final%20%28DSM4%29.pdf) e o resumo dos resultados, em
+[`results/dsm4/RESULTADOS.md`](results/dsm4/RESULTADOS.md).
+
+Principais resultados:
+
+- A negociação do Pregoeiro reduz o preço, mas aumenta os contratos com prejuízo real.
+- O placar público pesa no preço, não na eficiência alocativa.
+- O Controle detecta todas as irregularidades plantadas, mas uma das regras confunde
+  passividade com conluio quando o licitante é um LLM real.
+- O LLM real é bem mais agressivo que o mock (margem de 7% contra 25%), e um terço dos
+  contratos que ele vence dá prejuízo.
+
+> **English summary.** BidSim is a multi-agent simulator of Brazilian public procurement
+> (reverse electronic auctions). Reactive, BDI and LLM-based bidders compete over a season of
+> tenders, a BDI auctioneer negotiates and rules on appeals, and a BDI auditor flags
+> irregularities from the event log. It includes an executable interaction protocol, 250+
+> tests (including adversarial and fault-injection tests) and a YAML-driven experiment runner
+> with paired statistical analysis. Documentation is in Portuguese.
 
 ## Como rodar
 
@@ -341,11 +360,12 @@ src/
   phase.py · protocol.py · runner.py · bidsim/__init__.py (CLI)
 protocols.yaml · metrics.yaml · roles.yaml
 docs/      protocolo.md · formal_model.md · requirements.md · threat_model.md · experimentos.md
-           CHECKPOINTS.md · arquitetura.mmd
+           CHECKPOINTS.md · arquitetura.mmd · relatório final (PDF)
 tests/     unit (env/, agents/) · protocol/ · adversarial/ · integrity/ · e2e/ · fault/ · invariants.py · scenarios.py · doubles.py
-experiments/  run.py · analyze.py · exemplo.yaml · dsm3_evidence.py · figures.py
-results/   CSVs, resumos e figuras gerados
-scripts/   validate_llm.py · package.sh
+experiments/  run.py · analyze.py · compare.py · control_eval.py · planted.py · exemplo.yaml
+              dsm3_evidence.py · figures.py · dsm4/ (YAMLs dos experimentos E1–E6 e S1)
+results/   CSVs, resumos e figuras gerados (dsm4/: resultados finais e cache do LLM real)
+scripts/   demo.py · llm_trace.py · validate_llm.py · package.sh
 ```
 
 ## Limitações conhecidas
@@ -361,5 +381,7 @@ scripts/   validate_llm.py · package.sh
   dos resultados. O resultado identifica os licitantes, como a ata real.
 - **Controle**: as regras de texto do canal são palavras-chave e números, não interpretação
   semântica.
-- **LLM**: os resultados usam o mock. Experimentações mais profundas com LLM 
-  real serão abordadadas no DSM4.
+- **LLM**: as tabelas acima e os experimentos E1–E5 usam o mock. O LLM real foi avaliado só no
+  E6 (`results/dsm4/`): uma rodada, um modelo (Claude Haiku 5.5), uma temperatura e 10 sementes.
+  Respostas novas do modelo podem diferir; a reprodução exata vale só a partir do cache
+  versionado (`results/dsm4/llm_cache.json`).
