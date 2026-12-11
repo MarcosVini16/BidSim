@@ -1,4 +1,4 @@
-# Resultados do DSM4 (rascunho para revisão do autor)
+# Resultados do DSM4
 
 Gerado a partir de `results/dsm4/*/summary.md`, `comparisons.csv`, `effects.csv` e
 `controle/control_eval.md`. LLM = **mock** em E1–E5 e S1; o E6 compara o
@@ -56,7 +56,6 @@ por Holm dentro de cada métrica. "pp" = pontos percentuais.
 | Desenho | LLM×5 e 2 reativos + 2 BDI + 1 LLM; 10 sementes × 20 certames; mesmas sementes do par mock |
 | Chamadas | 4.389 (média de 2.258 tokens de entrada e 527 de saída por chamada) |
 | Tokens | 9,91 milhões de entrada, 2,31 milhões de saída |
-| Custo | **preencher com o valor cobrado no console da Anthropic** |
 | Latência | mediana 3,5 s, p95 5,1 s, máximo 44 s; 4,4 h de chamadas (a rodada levou 14,7 h por pausas da máquina) |
 | Falhas | 37 erros do provedor (1 a cada 119 chamadas), todos convertidos em ação segura; nenhum teto atingido |
 | Reprodutibilidade | Reexecução só a partir do cache (`--llm replay:... --allow-misses 37`) gera `tenders.csv`, `bids.csv` e `agents.csv` idênticos; as 33 faltas são chamadas que falharam no original |
